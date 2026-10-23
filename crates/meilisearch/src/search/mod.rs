@@ -324,9 +324,11 @@ pub struct SearchQuery {
     pub personalize: Option<Personalize>,
     /// Requires the `network` experimental feature. See [how to enable experimental features](https://www.meilisearch.com/docs/capabilities/platform/management/experimental_features).
     ///
+    ///
     /// When `true`, runs the query on the whole network (all shards covered exactly once).
     ///
     /// When `false`, the query runs locally.
+    ///
     ///
     /// When omitted or `null`, the default value depends on whether the sharding is enabled for the instance:
     ///
@@ -905,9 +907,11 @@ pub struct SearchQueryWithIndex {
     pub personalize: Option<Personalize>,
     /// Requires the `network` experimental feature. See [how to enable experimental features](https://www.meilisearch.com/docs/capabilities/platform/management/experimental_features).
     ///
+    ///
     /// When `true`, runs the query on the whole network (all shards covered exactly once).
     ///
     /// When `false`, the query runs locally.
+    ///
     ///
     /// When omitted or `null`, the default value depends on whether the sharding is enabled for the instance:
     ///

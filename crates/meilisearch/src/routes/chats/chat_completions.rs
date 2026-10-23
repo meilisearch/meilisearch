@@ -74,6 +74,7 @@ use crate::search_queue::SearchQueue;
 /// using the documents of the authorized indexes as context.
 /// Only streamed responses (`stream: true`) are supported.
 ///
+///
 /// This route requires the `chatCompletions` experimental feature. See [how to enable experimental features](https://www.meilisearch.com/docs/capabilities/platform/management/experimental_features).
 #[routes::path(
     params(
