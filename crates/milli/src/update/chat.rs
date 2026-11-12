@@ -164,9 +164,7 @@ pub struct HybridQuery {
     /// Balance between keyword (0.0) and semantic (1.0) search.
     ///
     /// When `q` is empty and this value is greater than 0, Meilisearch performs a pure semantic search.
-    ///
-    /// Defaults to `0.5`.
-    #[request(default, schema_type = f32, example = json!(0.5))]
+    #[request(default, schema_default = 0.5, schema_type = f32, example = json!(0.5))]
     pub semantic_ratio: SemanticRatio,
     /// Name of the embedder used for hybrid search. Must match an embedder configured in the index settings.
     #[request(required, example = json!("default"))]

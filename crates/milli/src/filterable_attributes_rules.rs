@@ -139,9 +139,8 @@ pub struct FilterableAttributesFeatures {
     /// When `true`, allows searching within facet values for matching
     /// attributes. This enables the facet search feature which lets users
     /// search for specific facet values.
-    ///
-    /// Defaults to `false`.
     #[serde(default)]
+    #[schema(default = false)]
     #[deserr(default)]
     pub facet_search: bool,
     /// Controls which filter operators are allowed for matching attributes.
@@ -231,17 +230,15 @@ pub struct FilterFeatures {
     /// When `true`, enables equality operators: `=`, `!=`, and `IN`. These
     /// allow filtering for exact matches or membership in a set of values.
     /// Also enables `IS EMPTY`, `IS NULL`, and `EXISTS` operators.
-    ///
-    /// Defaults to `true`.
     #[serde(default = "default_true")]
+    #[schema(default = true)]
     #[deserr(default = true)]
     pub equality: bool,
     /// When `true`, enables comparison operators: `<`, `>`, `<=`, `>=`, and
     /// `TO` (range). These allow filtering based on numeric or string
     /// comparisons.
-    ///
-    /// Defaults to `false`.
     #[serde(default)]
+    #[schema(default = false)]
     #[deserr(default)]
     pub comparison: bool,
 }
