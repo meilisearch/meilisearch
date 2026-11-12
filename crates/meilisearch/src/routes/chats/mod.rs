@@ -70,7 +70,6 @@ pub struct ChatsParam {
 ///
 /// Get the details of a chat workspace by its unique identifier.
 ///
-///
 /// This route requires the `chatCompletions` experimental feature. See [how to enable experimental features](https://www.meilisearch.com/docs/capabilities/platform/management/experimental_features).
 #[routes::path(
     security(("Bearer" = ["chats.get", "*"])),
@@ -118,7 +117,6 @@ pub async fn get_chat(
 /// Delete a chat workspace
 ///
 /// Delete a chat workspace and its settings by its unique identifier.
-///
 ///
 /// This route requires the `chatCompletions` experimental feature. See [how to enable experimental features](https://www.meilisearch.com/docs/capabilities/platform/management/experimental_features).
 #[routes::path(
@@ -192,7 +190,6 @@ pub struct ChatWorkspaceView {
 /// List chat workspaces
 ///
 /// List all chat workspaces registered on the instance, with pagination.
-///
 ///
 /// This route requires the `chatCompletions` experimental feature. See [how to enable experimental features](https://www.meilisearch.com/docs/capabilities/platform/management/experimental_features).
 #[routes::path(
