@@ -70,9 +70,6 @@ where
         let mut fields_ids_map = context.new_fields_ids_map.borrow_mut_or_yield();
         let fields_ids_map = fields_ids_map.deref_mut();
 
-        let document = doc_alloc.alloc_str(document.get());
-        let document: &RawValue = unsafe { std::mem::transmute(document) };
-
         let external_document_id =
             self.primary_key.extract_fields_and_docid(document, fields_ids_map, doc_alloc)?;
         let external_document_id = external_document_id.to_de();
