@@ -380,6 +380,8 @@ pub struct UpdateIndexRequest {
 /// Update the [primary key](https://www.meilisearch.com/docs/learn/getting_started/primary_key) or uid of an index.
 ///
 /// Returns an error if the index does not exist or if it already contains documents ([primary key](https://www.meilisearch.com/docs/learn/getting_started/primary_key) cannot be changed in that case).
+///
+/// Returns an error if the API Key doesn't have access to the new provided uid.
 #[routes::path(
     security(("Bearer" = ["indexes.update", "indexes.*", "*"])),
     params(("index_uid" = String, example = "movies", description = "Unique identifier of the index.", nullable = false)),
@@ -429,7 +431,12 @@ pub async fn update_index(
 
     // Validate new uid if provided
     if let Some(ref new_uid) = body.uid {
-        let _ = IndexUid::try_from(new_uid.clone())?;
+        let new_uid = IndexUid::try_from(new_uid.clone())?;
+
+        let filters = index_scheduler.filters();
+        if !filters.is_index_authorized(new_uid.as_str()) {
+            return Err(AuthenticationError::InvalidToken.into());
+        }
     }
 
     analytics.publish(
