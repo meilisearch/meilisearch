@@ -15,7 +15,7 @@ pub enum Workload {
     Relevancy(RelevancyWorkload),
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize, Debug, Default)]
+#[derive(Clone, Copy, Serialize, Deserialize, Debug, Default, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum EngineType {
     #[default]

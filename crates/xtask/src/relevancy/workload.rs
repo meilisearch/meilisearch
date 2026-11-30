@@ -270,6 +270,11 @@ async fn run_query_template(
             anyhow::bail!("missing response for query `{}`", query_entry.id);
         };
 
+        let primary_key = match engine {
+            EngineType::Meilisearch => primary_key.as_str(),
+            EngineType::ElasticSearch => "_id",
+        };
+
         let response = response.as_object().context("response must be an object")?;
         let hits = engine.fetch_hits(response)?;
         let hits: anyhow::Result<Vec<_>> = hits
@@ -277,7 +282,7 @@ async fn run_query_template(
             .map(|hit| {
                 hit.as_object()
                     .context("`hit` must be an object")?
-                    .get(primary_key.as_str())
+                    .get(primary_key)
                     .context(
                         "the primary key must be present, check the declared pk in your workload",
                     )

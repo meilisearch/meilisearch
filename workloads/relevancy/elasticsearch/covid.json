@@ -20,6 +20,11 @@
   },
   "precommands": [
     {
+      "route": "relevancy?ignore_unavailable=true",
+      "method": "DELETE",
+      "synchronous": "DontWait"
+    },
+    {
       "route": "relevancy",
       "method": "PUT",
       "body": {
@@ -58,7 +63,6 @@
   ],
   "queryTemplate": {
     "querySetAsset": "queryset.json",
-    "rankingScoreThreshold": 0.8,
     "template": {
       "query": {
         "multi_match": {
