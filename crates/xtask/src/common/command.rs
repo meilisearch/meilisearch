@@ -1,13 +1,13 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Display;
-use std::io::{Cursor, Read as _};
+use std::io::{Cursor, Read as _, Write as _};
 use std::sync::Arc;
 
 use anyhow::{bail, Context as _};
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 use similar_asserts::SimpleDiff;
 
 use crate::common::assets::{fetch_asset, Asset};
@@ -323,9 +323,6 @@ pub async fn run(
         .get(assets, &registered, env_registered, asset_folder)
         .with_context(|| format!("while getting body for command {command}"))?;
 
-    // TODO implement the Elastic Search format to send the documents
-    // <https://stackoverflow.com/a/43720942>
-
     let mut request = client.request(command.method.into(), &route);
 
     // Replace the api key
@@ -338,6 +335,62 @@ pub async fn run(
     }
 
     let request = if let Some((body, content_type)) = body {
+        let body = match engine {
+            EngineType::ElasticSearch if content_type == "application/x-ndjson" => {
+                // TODO move this into a dedicated function
+                //
+                // We implement the Elastic Search format to send bulks of documents
+                // <https://stackoverflow.com/a/43720942>
+
+                let mut elastic_body = Vec::new();
+                let mut lines = serde_json::de::Deserializer::from_slice(&body)
+                    .into_iter::<serde_json::Map<String, serde_json::Value>>();
+
+                while let Some(mut object) =
+                    lines.next().transpose().context("while reading body content")?
+                {
+                    // TODO retrieve the primary key and get the document ID
+                    let result = object
+                        .get("id")
+                        .cloned()
+                        .or_else(|| object.remove("_id"))
+                        .context("while fetching the `id` or `_id` from the asset");
+
+                    let id = match result {
+                        Ok(id) => id,
+                        Err(e) => {
+                            dbg!(&object);
+                            return Err(e.into());
+                        }
+                    };
+
+                    // TODO retrieve the actual index name
+                    serde_json::to_writer(
+                        &mut elastic_body,
+                        &json!({ "create": {"_index": "relevancy", "_id": id } }),
+                    )
+                    .context("while serializing the index action before the asset object")?;
+
+                    writeln!(&mut elastic_body)?;
+
+                    serde_json::to_writer(&mut elastic_body, &object)
+                        .context("while serializing asset object")?;
+
+                    writeln!(&mut elastic_body)?;
+                }
+
+                // let content = std::str::from_utf8(&elastic_body[..]).unwrap();
+                // std::fs::write(
+                //     "/Users/clementrenault/Documents/meilisearch/content.ndjson",
+                //     content,
+                // )
+                // .unwrap();
+
+                elastic_body
+            }
+            _otherwise => body,
+        };
+
         request.body(body).header(reqwest::header::CONTENT_TYPE, content_type)
     } else {
         request

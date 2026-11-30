@@ -42,8 +42,8 @@ pub struct RelevancyWorkload {
 impl EngineType {
     pub fn search_route(self, index_name: &str) -> String {
         match self {
-            EngineType::Meilisearch => format!("/indexes/{index_name}/search"),
-            EngineType::ElasticSearch => format!("/{index_name}/_search"),
+            EngineType::Meilisearch => format!("indexes/{index_name}/search"),
+            EngineType::ElasticSearch => format!("{index_name}/_search"),
         }
     }
 
