@@ -10,7 +10,7 @@ use tokio::sync::mpsc;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
-use crate::common::{default_settings, Server, Value};
+use crate::common::{Server, Value};
 use crate::json;
 use crate::vector::GetAllDocumentsOptions;
 
@@ -2481,21 +2481,20 @@ async fn revoked_api_key() {
 
 #[actix_rt::test]
 async fn embedder_failure_filtering() {
-    let (_mock, setting, unrevocable_settings, revoked) = create_mock_with_revocable_key().await;
-
-    let temp = tempfile::tempdir().unwrap();
-    let mut options = default_settings(temp.path());
-
     // skip the test if we are using the legacy indexer
-    if options.indexer_options.experimental_no_edition_2024_for_settings {
+    if std::env::var_os("MEILI_EXPERIMENTAL_NO_EDITION_2024_FOR_SETTINGS")
+        .map(|x| std::str::FromStr::from_str(&x.into_string().unwrap()).unwrap())
+        .unwrap_or(false)
+    {
         return;
     }
 
-    options.indexer_options.experimental_config_embedder_failure_modes =
-        Some(String::from("ignore_document_template_failures,ignore_embedder_failures"));
-    let server = Server::new_with_options(options).await.unwrap();
+    let (_mock, setting, unrevocable_settings, revoked) = create_mock_with_revocable_key().await;
 
-    let (_response, code) = server.set_features(json!({"multimodal": true})).await;
+    let server = Server::new().await;
+
+    let (_response, code) =
+        server.set_features(json!({"multimodal": true, "ignoreEmbedderFailure": true})).await;
     snapshot!(code, @"200 OK");
 
     let index = server.index("doggo");
