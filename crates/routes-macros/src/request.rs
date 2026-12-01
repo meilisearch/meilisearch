@@ -568,6 +568,13 @@ impl RequestFieldAttr {
     }
 }
 
+/// Returns `true` if the field type is an `Option` or a `Setting`, so the macro documents no default for it.
+///
+/// Their default means "not set". It serializes to `null`, which would be wrong in the schema: for settings, `null` means "reset".
+///
+/// This is a heuristic: a proc macro only sees the type as written, not the type resolved by the compiler. The check only compares the last segment of the type path, so:
+/// - any type whose name is `Option` or `Setting`, from any module, is treated as optional;
+/// - an alias of `Option` or `Setting` is not detected. Its field gets `"default": null` in the schema, or fails to compile if the inner type does not implement `Serialize`.
 fn is_optional_type(ty: &syn::Type) -> bool {
     let syn::Type::Path(type_path) = ty else {
         return false;
