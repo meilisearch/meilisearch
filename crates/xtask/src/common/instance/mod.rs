@@ -12,7 +12,7 @@ pub use release::{add_releases_to_assets, Release};
 /// - The URL of the binary will be in the form <http://localhost:PORT>, where `PORT`
 ///   is selected by the runner.
 /// - The database will be temporary, cleaned before use, and will be selected by the runner.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Default, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Binary {
     /// Describes why we are instantiating this binary

@@ -30,6 +30,7 @@ pub struct RelevancyWorkload {
     pub name: String,
     #[serde(default)]
     pub engine: EngineType,
+    #[serde(default)]
     pub binary: Binary,
     pub extra_cli_args: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

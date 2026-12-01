@@ -1,5 +1,5 @@
 {
-  "name": "elasticsearch-fibs.json",
+  "name": "elasticsearch-fbis.json",
   "type": "relevancy",
   "engine": "elasticSearch",
   "extraCliArgs": [],
@@ -43,7 +43,7 @@
                   "keyword": { "type": "keyword", "ignore_above": 256 }
                 }
               },
-              "text": {
+              "TEXT": {
                 "type": "text"
               },
               "HEADER": {

@@ -13,6 +13,7 @@
 /bench
 /_xtask_benchmark.ms
 /benchmarks
+/elasticsearch
 .DS_Store
 
 # Snapshots
