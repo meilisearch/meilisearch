@@ -101,7 +101,7 @@ async fn export(
 #[derive(Debug)]
 pub struct Export {
     /// URL of the destination Meilisearch instance
-    #[request(default, no_schema_default, error = DeserrJsonError<InvalidExportUrl>, example = json!("https://ms-1234.heaven.meilisearch.com"))]
+    #[request(required, error = DeserrJsonError<InvalidExportUrl>, example = json!("https://ms-1234.heaven.meilisearch.com"))]
     pub url: String,
     /// API key for authenticating with the destination instance
     #[request(default, error = DeserrJsonError<InvalidExportApiKey>, example = json!("1234abcd"))]

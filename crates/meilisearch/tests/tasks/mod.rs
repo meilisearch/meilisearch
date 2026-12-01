@@ -1068,6 +1068,22 @@ async fn test_summarized_dump_creation() {
 }
 
 #[actix_rt::test]
+async fn export_missing_url() {
+    let server = Server::new_shared();
+
+    let (response, code) = server.service.post("/export", json!({})).await;
+    snapshot!(code, @"400 Bad Request");
+    snapshot!(response, @r###"
+    {
+      "message": "Missing field `url`",
+      "code": "bad_request",
+      "type": "invalid_request",
+      "link": "https://docs.meilisearch.com/errors#bad_request"
+    }
+    "###);
+}
+
+#[actix_rt::test]
 async fn export_foreign_filter() {
     let server = Server::new().await;
     let index = server.unique_index();
