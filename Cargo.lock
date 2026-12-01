@@ -6089,7 +6089,6 @@ dependencies = [
  "proc-macro2-diagnostics",
  "quote",
  "syn 2.0.117",
- "utoipa",
 ]
 
 [[package]]

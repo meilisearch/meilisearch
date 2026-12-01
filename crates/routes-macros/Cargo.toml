@@ -12,15 +12,6 @@ license.workspace = true
 proc-macro = true
 
 [dependencies]
-utoipa = { version = "5.5.0", features = [
-    "actix_extras",
-    "macros",
-    "non_strict_integers",
-    "preserve_order",
-    "uuid",
-    "time",
-    "openapi_extensions",
-] }
 quote = "1.0"
 proc-macro2 = "1.0"
 syn = { version = "2.0", features = ["full"] }
