@@ -114,6 +114,20 @@ impl<'a> IndexerConfig<'a> {
     pub fn max_memory(&self) -> Option<usize> {
         self.static_indexer_config.max_memory
     }
+
+    pub fn dump_import_static_config(self) -> Either<StaticIndexerConfig, &'a StaticIndexerConfig> {
+        // Use all cpus to process dump if `max_indexing_threads` not configured
+        if self.static_indexer_config.max_threads.is_none() {
+            let (thread_pool, _) = default_thread_pool_and_threads();
+            Either::Left(StaticIndexerConfig {
+                thread_pool,
+                s3_snapshot_options: self.static_indexer_config.s3_snapshot_options.clone(),
+                ..*self.static_indexer_config
+            })
+        } else {
+            Either::Right(self.static_indexer_config)
+        }
+    }
 }
 
 #[derive(Debug, Clone)]

@@ -36,6 +36,7 @@ use actix_web::{web, HttpRequest};
 use analytics::Analytics;
 use anyhow::bail;
 use bumpalo::Bump;
+use either::Either;
 use error::PayloadError;
 use extractors::payload::PayloadConfig;
 use http_client::policy::IpPolicy;
@@ -648,18 +649,12 @@ fn import_dump(
     let backup_config;
     let base_config = index_scheduler.indexer_config();
 
-    let indexer_config = if base_config.max_threads.is_none() {
-        let (thread_pool, _) = default_thread_pool_and_threads();
-
-        let _config = IndexerConfig {
-            thread_pool,
-            s3_snapshot_options: base_config.s3_snapshot_options.clone(),
-            ..*base_config
-        };
-        backup_config = _config;
-        &backup_config
-    } else {
-        base_config
+    let indexer_config = match base_config.dump_import_static_config() {
+        Either::Left(config) => {
+            backup_config = config;
+            IndexerConfig::new(&backup_config, features)
+        }
+        Either::Right(config) => IndexerConfig::new(config, features),
     };
 
     // /!\ The tasks must be imported AFTER importing the indexes or else the scheduler might
