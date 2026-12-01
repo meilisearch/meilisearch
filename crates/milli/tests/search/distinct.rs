@@ -17,8 +17,12 @@ macro_rules! test_distinct {
 
             // update distinct attribute
             let mut wtxn = index.write_txn().unwrap();
-            let config = milli::update::IndexerConfig::default();
-            let mut builder = Settings::new(&mut wtxn, &index, &config);
+            let static_config = milli::update::StaticIndexerConfig::default();
+            let config = milli::update::IndexerConfig::new(
+                &static_config,
+                milli::update::RuntimeTogglableFeatures::default(),
+            );
+            let mut builder = Settings::new(&mut wtxn, &index, config);
             builder.set_distinct_field(S(stringify!($distinct)));
             builder
                 .execute(

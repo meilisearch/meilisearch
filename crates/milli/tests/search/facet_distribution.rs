@@ -5,7 +5,9 @@ use http_client::policy::IpPolicy;
 use milli::documents::mmap_from_objects;
 use milli::progress::Progress;
 use milli::update::new::indexer;
-use milli::update::{IndexerConfig, MissingDocumentPolicy, Settings};
+use milli::update::{
+    IndexerConfig, MissingDocumentPolicy, RuntimeTogglableFeatures, Settings, StaticIndexerConfig,
+};
 use milli::vector::RuntimeEmbedders;
 use milli::{
     CreateOrOpen, FacetDistribution, FilterableAttributesRule, Index, MustStopProcessing, Object,
@@ -22,8 +24,9 @@ fn test_facet_distribution_with_no_facet_values() {
     let index = Index::new(options, &path, CreateOrOpen::create_without_shards()).unwrap();
 
     let mut wtxn = index.write_txn().unwrap();
-    let config = IndexerConfig::default();
-    let mut builder = Settings::new(&mut wtxn, &index, &config);
+    let config = StaticIndexerConfig::default();
+    let config = IndexerConfig::new(&config, RuntimeTogglableFeatures::default());
+    let mut builder = Settings::new(&mut wtxn, &index, config);
 
     builder.set_filterable_fields(vec![
         FilterableAttributesRule::Field(S("genres")),
@@ -41,7 +44,7 @@ fn test_facet_distribution_with_no_facet_values() {
     wtxn.commit().unwrap();
 
     // index documents
-    let config = IndexerConfig { max_memory: Some(10 * 1024 * 1024), ..Default::default() };
+    let config = StaticIndexerConfig { max_memory: Some(10 * 1024 * 1024), ..Default::default() };
     let rtxn = index.read_txn().unwrap();
     let mut wtxn = index.write_txn().unwrap();
     let db_fields_ids_map = index.fields_ids_map(&rtxn).unwrap();

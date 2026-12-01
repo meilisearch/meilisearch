@@ -9,7 +9,9 @@ use maplit::{btreemap, hashset};
 use crate::progress::Progress;
 use crate::sharding::Shards;
 use crate::update::new::indexer;
-use crate::update::{IndexerConfig, MissingDocumentPolicy, Settings};
+use crate::update::{
+    IndexerConfig, MissingDocumentPolicy, RuntimeTogglableFeatures, Settings, StaticIndexerConfig,
+};
 use crate::vector::RuntimeEmbedders;
 use crate::{
     db_snap, CreateOrOpen, Criterion, FilterableAttributesRule, Index, MustStopProcessing,
@@ -25,9 +27,9 @@ pub fn setup_search_index_with_criteria(criteria: &[Criterion], shards: Option<S
     let index = Index::new(options, &path, CreateOrOpen::Create { shards }).unwrap();
 
     let mut wtxn = index.write_txn().unwrap();
-    let config = IndexerConfig::default();
-
-    let mut builder = Settings::new(&mut wtxn, &index, &config);
+    let config = StaticIndexerConfig::default();
+    let config = IndexerConfig::new(&config, RuntimeTogglableFeatures::default());
+    let mut builder = Settings::new(&mut wtxn, &index, config);
 
     builder.set_criteria(criteria.to_vec());
     builder.set_filterable_fields(vec![
@@ -60,7 +62,7 @@ pub fn setup_search_index_with_criteria(criteria: &[Criterion], shards: Option<S
     wtxn.commit().unwrap();
 
     // index documents
-    let config = IndexerConfig { max_memory: Some(10 * 1024 * 1024), ..Default::default() };
+    let config = StaticIndexerConfig { max_memory: Some(10 * 1024 * 1024), ..Default::default() };
     let rtxn = index.read_txn().unwrap();
     let mut wtxn = index.write_txn().unwrap();
 

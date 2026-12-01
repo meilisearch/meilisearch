@@ -18,7 +18,7 @@ use crate::update::new::indexer;
 use crate::update::settings::InnerIndexSettings;
 use crate::update::{
     self, IndexDocumentsConfig, IndexDocumentsMethod, IndexerConfig, MissingDocumentPolicy,
-    Setting, Settings,
+    RuntimeTogglableFeatures, Setting, Settings, StaticIndexerConfig,
 };
 use crate::vector::settings::{EmbedderSource, EmbeddingSettings};
 use crate::vector::RuntimeEmbedders;
@@ -29,7 +29,7 @@ use crate::{
 
 pub(crate) struct TempIndex {
     pub inner: Index,
-    pub indexer_config: IndexerConfig,
+    pub indexer_config: StaticIndexerConfig,
     pub index_documents_config: IndexDocumentsConfig,
     pub progress: Progress,
     _tempdir: TempDir,
@@ -52,7 +52,7 @@ impl TempIndex {
         let _tempdir = TempDir::new_in(".").unwrap();
         let inner =
             Index::new(options, _tempdir.path(), CreateOrOpen::create_without_shards()).unwrap();
-        let indexer_config = IndexerConfig::default();
+        let indexer_config = StaticIndexerConfig::default();
         let index_documents_config = IndexDocumentsConfig::default();
         let progress = Progress::quiet();
 
@@ -156,7 +156,8 @@ impl TempIndex {
         wtxn: &mut RwTxn<'t>,
         update: impl Fn(&mut Settings<'_, '_, '_>),
     ) -> Result<(), crate::error::Error> {
-        let mut builder = update::Settings::new(wtxn, &self.inner, &self.indexer_config);
+        let config = IndexerConfig::new(&self.indexer_config, RuntimeTogglableFeatures::default());
+        let mut builder = update::Settings::new(wtxn, &self.inner, config);
         update(&mut builder);
         builder.execute(
             &MustStopProcessing::default(),

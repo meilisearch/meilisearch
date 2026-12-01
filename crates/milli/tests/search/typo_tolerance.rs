@@ -6,7 +6,9 @@ use http_client::policy::IpPolicy;
 use milli::documents::mmap_from_objects;
 use milli::progress::Progress;
 use milli::update::new::indexer;
-use milli::update::{IndexerConfig, MissingDocumentPolicy, Settings};
+use milli::update::{
+    IndexerConfig, MissingDocumentPolicy, RuntimeTogglableFeatures, Settings, StaticIndexerConfig,
+};
 use milli::vector::RuntimeEmbedders;
 use milli::{
     CreateOrOpen, Criterion, Index, MustStopProcessing, Object, Search, TermsMatchingStrategy,
@@ -63,8 +65,9 @@ fn test_typo_tolerance_one_typo() {
     let mut txn = index.write_txn().unwrap();
     let fields_ids_map = index.fields_ids_map(&txn).unwrap();
 
-    let config = IndexerConfig::default();
-    let mut builder = Settings::new(&mut txn, &index, &config);
+    let config = StaticIndexerConfig::default();
+    let config = IndexerConfig::new(&config, RuntimeTogglableFeatures::default());
+    let mut builder = Settings::new(&mut txn, &index, config);
     builder.set_min_word_len_one_typo(4);
     builder
         .execute(
@@ -143,8 +146,9 @@ fn test_typo_tolerance_two_typo() {
     let mut txn = index.write_txn().unwrap();
     let fields_ids_map = index.fields_ids_map(&txn).unwrap();
 
-    let config = IndexerConfig::default();
-    let mut builder = Settings::new(&mut txn, &index, &config);
+    let config = StaticIndexerConfig::default();
+    let config = IndexerConfig::new(&config, RuntimeTogglableFeatures::default());
+    let mut builder = Settings::new(&mut txn, &index, config);
     builder.set_min_word_len_two_typos(7);
     builder
         .execute(
@@ -189,7 +193,7 @@ fn test_typo_disabled_on_word() {
 
     let mut wtxn = index.write_txn().unwrap();
     let rtxn = index.read_txn().unwrap();
-    let config = IndexerConfig::default();
+    let config = StaticIndexerConfig::default();
 
     let db_fields_ids_map = index.fields_ids_map(&rtxn).unwrap();
     let mut new_fields_ids_map = db_fields_ids_map.clone();
@@ -259,8 +263,9 @@ fn test_typo_disabled_on_word() {
     let mut txn = index.write_txn().unwrap();
     let fields_ids_map = index.fields_ids_map(&txn).unwrap();
 
-    let config = IndexerConfig::default();
-    let mut builder = Settings::new(&mut txn, &index, &config);
+    let config = StaticIndexerConfig::default();
+    let config = IndexerConfig::new(&config, RuntimeTogglableFeatures::default());
+    let mut builder = Settings::new(&mut txn, &index, config);
     let mut exact_words = BTreeSet::new();
     // `zealand` doesn't allow typos anymore
     exact_words.insert("zealand".to_string());
@@ -325,8 +330,9 @@ fn test_disable_typo_on_attribute() {
     let mut txn = index.write_txn().unwrap();
     let fields_ids_map = index.fields_ids_map(&txn).unwrap();
 
-    let config = IndexerConfig::default();
-    let mut builder = Settings::new(&mut txn, &index, &config);
+    let config = StaticIndexerConfig::default();
+    let config = IndexerConfig::new(&config, RuntimeTogglableFeatures::default());
+    let mut builder = Settings::new(&mut txn, &index, config);
     // disable typos on `description`
     builder.set_exact_attributes(vec!["description".to_string()].into_iter().collect());
     builder

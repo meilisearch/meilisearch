@@ -8,7 +8,9 @@ use itertools::Itertools;
 use maplit::hashset;
 use milli::progress::Progress;
 use milli::update::new::indexer;
-use milli::update::{IndexerConfig, MissingDocumentPolicy, Settings};
+use milli::update::{
+    IndexerConfig, MissingDocumentPolicy, RuntimeTogglableFeatures, Settings, StaticIndexerConfig,
+};
 use milli::vector::RuntimeEmbedders;
 use milli::{
     AscDesc, CreateOrOpen, Criterion, Index, Member, MustStopProcessing, Search, SearchResult,
@@ -242,12 +244,13 @@ fn criteria_mixup() {
         ]
     };
 
-    let config = IndexerConfig::default();
+    let config = StaticIndexerConfig::default();
+    let config = IndexerConfig::new(&config, RuntimeTogglableFeatures::default());
     for criteria in criteria_mix {
         eprintln!("Testing with criteria order: {:?}", criteria);
         //update criteria
         let mut wtxn = index.write_txn().unwrap();
-        let mut builder = Settings::new(&mut wtxn, &index, &config);
+        let mut builder = Settings::new(&mut wtxn, &index, config);
         builder.set_criteria(criteria.clone());
         builder
             .execute(
@@ -298,9 +301,9 @@ fn criteria_ascdesc() {
     let index = Index::new(options, &path, CreateOrOpen::create_without_shards()).unwrap();
 
     let mut wtxn = index.write_txn().unwrap();
-    let config = IndexerConfig::default();
-
-    let mut builder = Settings::new(&mut wtxn, &index, &config);
+    let config = StaticIndexerConfig::default();
+    let config = IndexerConfig::new(&config, RuntimeTogglableFeatures::default());
+    let mut builder = Settings::new(&mut wtxn, &index, config);
 
     builder.set_sortable_fields(hashset! {
         S("name"),
@@ -321,7 +324,8 @@ fn criteria_ascdesc() {
     let rtxn = index.read_txn().unwrap();
 
     // index documents
-    let config = IndexerConfig { max_memory: Some(10 * 1024 * 1024), ..Default::default() };
+    let config = StaticIndexerConfig { max_memory: Some(10 * 1024 * 1024), ..Default::default() };
+    let config = IndexerConfig::new(&config, RuntimeTogglableFeatures::default());
     let indexer_alloc = Bump::new();
     let db_fields_ids_map = index.fields_ids_map(&rtxn).unwrap();
     let mut new_fields_ids_map = db_fields_ids_map.clone();
@@ -399,7 +403,9 @@ fn criteria_ascdesc() {
         eprintln!("Testing with criterion: {:?}", criterion);
 
         let mut wtxn = index.write_txn().unwrap();
-        let mut builder = Settings::new(&mut wtxn, &index, &config);
+        let static_config = StaticIndexerConfig::default();
+        let config = IndexerConfig::new(&static_config, RuntimeTogglableFeatures::default());
+        let mut builder = Settings::new(&mut wtxn, &index, config);
         builder.set_criteria(vec![criterion.clone()]);
         builder
             .execute(

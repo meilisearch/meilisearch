@@ -10,7 +10,9 @@ use http_client::policy::IpPolicy;
 use maplit::{btreemap, hashset};
 use milli::progress::Progress;
 use milli::update::new::indexer;
-use milli::update::{IndexerConfig, MissingDocumentPolicy, Settings};
+use milli::update::{
+    IndexerConfig, MissingDocumentPolicy, RuntimeTogglableFeatures, Settings, StaticIndexerConfig,
+};
 use milli::vector::RuntimeEmbedders;
 use milli::{
     normalize_facet, AscDesc, Criterion, DocumentId, FilterableAttributesRule, Index, Member,
@@ -42,9 +44,10 @@ pub fn setup_search_index_with_criteria(criteria: &[Criterion]) -> Index {
     let index = Index::new(options, &path, milli::CreateOrOpen::create_without_shards()).unwrap();
 
     let mut wtxn = index.write_txn().unwrap();
-    let config = IndexerConfig::default();
+    let config = StaticIndexerConfig::default();
 
-    let mut builder = Settings::new(&mut wtxn, &index, &config);
+    let config = IndexerConfig::new(&config, RuntimeTogglableFeatures::default());
+    let mut builder = Settings::new(&mut wtxn, &index, config);
 
     builder.set_criteria(criteria.to_vec());
     builder.set_filterable_fields(vec![
@@ -78,7 +81,7 @@ pub fn setup_search_index_with_criteria(criteria: &[Criterion]) -> Index {
     wtxn.commit().unwrap();
 
     // index documents
-    let config = IndexerConfig { max_memory: Some(10 * 1024 * 1024), ..Default::default() };
+    let config = StaticIndexerConfig { max_memory: Some(10 * 1024 * 1024), ..Default::default() };
     let rtxn = index.read_txn().unwrap();
     let mut wtxn = index.write_txn().unwrap();
 

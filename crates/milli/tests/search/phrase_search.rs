@@ -1,15 +1,15 @@
 use http_client::policy::IpPolicy;
 use milli::progress::Progress;
-use milli::update::{IndexerConfig, Settings};
+use milli::update::{IndexerConfig, RuntimeTogglableFeatures, Settings, StaticIndexerConfig};
 use milli::{Criterion, Index, MustStopProcessing, Search, TermsMatchingStrategy};
 
 use crate::search::Criterion::{Attribute, Exactness, Proximity};
 
 fn set_stop_words(index: &Index, stop_words: &[&str]) {
     let mut wtxn = index.write_txn().unwrap();
-    let config = IndexerConfig::default();
-
-    let mut builder = Settings::new(&mut wtxn, index, &config);
+    let config = StaticIndexerConfig::default();
+    let config = IndexerConfig::new(&config, RuntimeTogglableFeatures::default());
+    let mut builder = Settings::new(&mut wtxn, index, config);
     let stop_words = stop_words.iter().map(|s| s.to_string()).collect();
     builder.set_stop_words(stop_words);
     builder

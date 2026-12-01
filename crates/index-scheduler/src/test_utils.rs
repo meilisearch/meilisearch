@@ -10,7 +10,7 @@ use meilisearch_auth::open_auth_store_env;
 use meilisearch_types::document_formats::DocumentFormatError;
 use meilisearch_types::milli::dynamic_search_rules::DsrFuel;
 use meilisearch_types::milli::update::IndexDocumentsMethod::ReplaceDocuments;
-use meilisearch_types::milli::update::{IndexerConfig, MissingDocumentPolicy};
+use meilisearch_types::milli::update::{StaticIndexerConfig, MissingDocumentPolicy};
 use meilisearch_types::milli::FilterConstraintFuel;
 use meilisearch_types::tasks::KindWithContent;
 use meilisearch_types::{versioning, VERSION_FILE_NAME};
@@ -91,7 +91,7 @@ impl IndexScheduler {
         let tempdir = TempDir::new().unwrap();
         let (sender, receiver) = crossbeam_channel::bounded(0);
 
-        let indexer_config = IndexerConfig { skip_index_budget: true, ..Default::default() };
+        let indexer_config = StaticIndexerConfig { skip_index_budget: true, ..Default::default() };
 
         let mut options = IndexSchedulerOptions {
             version_file_path: tempdir.path().join(VERSION_FILE_NAME),
