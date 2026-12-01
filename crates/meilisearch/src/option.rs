@@ -14,7 +14,7 @@ use byte_unit::{Byte, ParseError, UnitType};
 use clap::Parser;
 use itertools::Itertools as _;
 use meilisearch_types::features::InstanceTogglableFeatures;
-use meilisearch_types::milli::update::{IndexerConfig, S3SnapshotOptions};
+use meilisearch_types::milli::update::{S3SnapshotOptions, StaticIndexerConfig};
 use meilisearch_types::milli::{EmbedderFailureModes, ThreadPoolNoAbortBuilder};
 use rustls::server::{ServerSessionMemoryCache, WebPkiClientVerifier};
 use rustls::RootCertStore;
@@ -887,7 +887,7 @@ impl IndexerOpts {
     }
 }
 
-impl TryFrom<&IndexerOpts> for IndexerConfig {
+impl TryFrom<&IndexerOpts> for StaticIndexerConfig {
     type Error = anyhow::Error;
 
     fn try_from(other: &IndexerOpts) -> Result<Self, Self::Error> {

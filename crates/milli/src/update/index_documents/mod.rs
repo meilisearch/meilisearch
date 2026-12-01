@@ -86,7 +86,7 @@ pub struct IndexDocuments<'t, 'i, 'a, FP> {
     wtxn: &'t mut heed::RwTxn<'i>,
     index: &'i Index,
     config: IndexDocumentsConfig,
-    indexer_config: &'a IndexerConfig,
+    indexer_config: IndexerConfig<'a>,
     transform: Option<Transform<'a, 'i>>,
     progress: FP,
     should_abort: &'a MustStopProcessing,
@@ -112,7 +112,7 @@ where
     pub fn new(
         wtxn: &'t mut heed::RwTxn<'i>,
         index: &'i Index,
-        indexer_config: &'a IndexerConfig,
+        indexer_config: IndexerConfig<'a>,
         config: IndexDocumentsConfig,
         progress: FP,
         should_abort: &'a MustStopProcessing,
@@ -249,7 +249,7 @@ where
         let possible_embedding_mistakes =
             crate::vector::error::PossibleEmbeddingMistakes::new(&field_distribution);
 
-        let pool = &self.indexer_config.thread_pool;
+        let pool = self.indexer_config.thread_pool();
 
         // create LMDB writer channel
         let (lmdb_writer_sx, lmdb_writer_rx): (
@@ -260,13 +260,8 @@ where
         // get the primary key field id
         let primary_key_id = settings_diff.new.fields_ids_map.id(&primary_key).unwrap();
 
-        let pool_params = GrenadParameters {
-            chunk_compression_type: self.indexer_config.chunk_compression_type,
-            chunk_compression_level: self.indexer_config.chunk_compression_level,
-            max_memory: self.indexer_config.max_memory,
-            max_nb_chunks: self.indexer_config.max_nb_chunks, // default value, may be chosen.
-        };
-        let documents_chunk_size = match self.indexer_config.documents_chunk_size {
+        let pool_params = self.indexer_config.grenad_parameters();
+        let documents_chunk_size = match self.indexer_config.documents_chunk_size() {
             Some(chunk_size) => chunk_size,
             None => {
                 let default_chunk_size = 1024 * 1024 * 4; // 4MiB
@@ -299,7 +294,7 @@ where
             None => None,
         };
 
-        let max_positions_per_attributes = self.indexer_config.max_positions_per_attributes;
+        let max_positions_per_attributes = self.indexer_config.max_positions_per_attributes();
 
         let mut final_documents_ids = RoaringBitmap::new();
         let mut databases_seen = 0;
@@ -537,7 +532,7 @@ where
                     &mut rng,
                     dimension,
                     is_quantizing,
-                    self.indexer_config.max_memory,
+                    self.indexer_config.max_memory(),
                     cancel,
                 )?;
                 Result::Ok(())
@@ -714,6 +709,7 @@ where
             total_databases: TOTAL_POSTING_DATABASE_COUNT,
         });
 
+        let grenad_parameters = self.indexer_config.grenad_parameters();
         if let Some(word_position_docids) = word_position_docids {
             // Run the words prefix position docids update operation.
             let mut builder = WordPrefixIntegerDocids::new(
@@ -721,10 +717,10 @@ where
                 self.index.word_prefix_position_docids,
                 self.index.word_position_docids,
             );
-            builder.chunk_compression_type = self.indexer_config.chunk_compression_type;
-            builder.chunk_compression_level = self.indexer_config.chunk_compression_level;
-            builder.max_nb_chunks = self.indexer_config.max_nb_chunks;
-            builder.max_memory = self.indexer_config.max_memory;
+            builder.chunk_compression_type = grenad_parameters.chunk_compression_type;
+            builder.chunk_compression_level = grenad_parameters.chunk_compression_level;
+            builder.max_nb_chunks = grenad_parameters.max_nb_chunks;
+            builder.max_memory = grenad_parameters.max_memory;
 
             builder.execute(
                 word_position_docids,
@@ -740,10 +736,10 @@ where
                 self.index.word_prefix_fid_docids,
                 self.index.word_fid_docids,
             );
-            builder.chunk_compression_type = self.indexer_config.chunk_compression_type;
-            builder.chunk_compression_level = self.indexer_config.chunk_compression_level;
-            builder.max_nb_chunks = self.indexer_config.max_nb_chunks;
-            builder.max_memory = self.indexer_config.max_memory;
+            builder.chunk_compression_type = grenad_parameters.chunk_compression_type;
+            builder.chunk_compression_level = grenad_parameters.chunk_compression_level;
+            builder.max_nb_chunks = grenad_parameters.max_nb_chunks;
+            builder.max_memory = grenad_parameters.max_memory;
             builder.execute(
                 word_fid_docids,
                 &new_prefix_fst_words,
@@ -779,16 +775,17 @@ fn execute_word_prefix_docids(
     merger: Merger<CursorClonableMmap, MergeDeladdCboRoaringBitmaps>,
     word_docids_db: Database<'static, Str, CboRoaringBitmapCodec>,
     word_prefix_docids_db: Database<'static, Str, CboRoaringBitmapCodec>,
-    indexer_config: &IndexerConfig,
+    indexer_config: IndexerConfig<'_>,
     new_prefix_fst_words: &[String],
     common_prefix_fst_words: &[&[String]],
     del_prefix_fst_words: &HashSet<Vec<u8>>,
 ) -> Result<()> {
+    let grenad_parameters = indexer_config.grenad_parameters();
     let mut builder = WordPrefixDocids::new(txn, word_docids_db, word_prefix_docids_db);
-    builder.chunk_compression_type = indexer_config.chunk_compression_type;
-    builder.chunk_compression_level = indexer_config.chunk_compression_level;
-    builder.max_nb_chunks = indexer_config.max_nb_chunks;
-    builder.max_memory = indexer_config.max_memory;
+    builder.chunk_compression_type = grenad_parameters.chunk_compression_type;
+    builder.chunk_compression_level = grenad_parameters.chunk_compression_level;
+    builder.max_nb_chunks = grenad_parameters.max_nb_chunks;
+    builder.max_memory = grenad_parameters.max_memory;
     builder.execute(merger, new_prefix_fst_words, common_prefix_fst_words, del_prefix_fst_words)?;
     Ok(())
 }

@@ -3,13 +3,14 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 use std::{fs, thread};
 
+use meilisearch_types::features::RuntimeTogglableFeatures;
 use meilisearch_types::heed::types::{SerdeJson, Str};
 use meilisearch_types::heed::{Database, DatabaseOpener, RoTxn, RwTxn, WithoutTls};
 use meilisearch_types::index_uid::{AnyIndex, DsrIndex, UserIndex, RESERVED_UID_PREFIX};
 use meilisearch_types::milli::database_stats::DatabaseStats;
 use meilisearch_types::milli::index::RollbackOutcome;
 use meilisearch_types::milli::sharding::Shards;
-use meilisearch_types::milli::update::IndexerConfig;
+use meilisearch_types::milli::update::{IndexerConfig, StaticIndexerConfig};
 use meilisearch_types::milli::{self, CreateOrOpen, FieldDistribution, Index};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -77,7 +78,7 @@ pub struct IndexMapper<'e> {
     index_growth_amount: usize,
     /// Whether we open a meilisearch index with the MDB_WRITEMAP option or not.
     enable_mdb_writemap: bool,
-    indexer_config: Arc<IndexerConfig>,
+    indexer_config: Arc<StaticIndexerConfig>,
 
     /// A few types of long running batches of tasks that act on a single index set this field
     /// so that a handle to the index is available from other threads (search) in an optimized manner.
@@ -682,8 +683,8 @@ impl<'e> IndexMapper<'e> {
         Ok(self.index_mapping.get(rtxn, name.uid())?.is_some())
     }
 
-    pub fn indexer_config(&self) -> &IndexerConfig {
-        &self.indexer_config
+    pub fn indexer_config(&self, runtime_features: RuntimeTogglableFeatures) -> IndexerConfig<'_> {
+        IndexerConfig::new(&self.indexer_config, runtime_features)
     }
 
     pub fn index_base_map_size(&self) -> usize {

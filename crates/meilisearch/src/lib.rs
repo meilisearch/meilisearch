@@ -47,9 +47,7 @@ use meilisearch_types::milli::constants::VERSION_MAJOR;
 use meilisearch_types::milli::dynamic_search_rules::DsrFuel;
 use meilisearch_types::milli::progress::{EmbedderStats, Progress};
 use meilisearch_types::milli::update::new::indexer;
-use meilisearch_types::milli::update::{
-    default_thread_pool_and_threads, IndexerConfig, MissingDocumentPolicy,
-};
+use meilisearch_types::milli::update::{IndexerConfig, MissingDocumentPolicy, StaticIndexerConfig};
 use meilisearch_types::milli::{FilterConstraintFuel, MustStopProcessing};
 use meilisearch_types::settings::apply_settings_to_builder;
 use meilisearch_types::tasks::KindWithContent;
@@ -331,7 +329,7 @@ pub fn setup_meilisearch(
         indexer_config: Arc::new({
             let s3_snapshot_options =
                 opt.s3_snapshot_options.clone().map(|opt| opt.try_into()).transpose()?;
-            IndexerConfig { s3_snapshot_options, ..(&opt.indexer_options).try_into()? }
+            StaticIndexerConfig { s3_snapshot_options, ..(&opt.indexer_options).try_into()? }
         }),
         autobatching_enabled: true,
         max_number_of_tasks: 1_000_000,
@@ -717,7 +715,7 @@ fn import_dump(
         indexer.replace_documents(&mmap, MissingDocumentPolicy::default())?;
 
         let indexer_config = index_scheduler.indexer_config();
-        let pool = &indexer_config.thread_pool;
+        let pool = indexer_config.thread_pool();
 
         let indexer_alloc = Bump::new();
         let (document_changes, mut operation_stats, primary_key) = indexer.into_changes(
@@ -750,7 +748,7 @@ fn import_dump(
             &progress,
             index_scheduler.ip_policy(),
             &embedder_stats,
-            indexer_config.embedder_failure_modes,
+            indexer_config.embedder_failure_modes(),
         )?;
 
         wtxn.commit()?;

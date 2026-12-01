@@ -50,7 +50,7 @@ pub fn create_metadata(
     wtxn: &mut RwTxn<'_>,
     db_fields_ids_map: &FieldsIdsMap,
     progress: &Progress,
-    indexer_config: &IndexerConfig,
+    indexer_config: IndexerConfig<'_>,
     must_stop_processing: &MustStopProcessing,
     ip_policy: &http_client::policy::IpPolicy,
 ) -> Result<()> {
@@ -88,7 +88,7 @@ pub fn create_metadata(
     crate::update::new::indexer::index(
         wtxn,
         index,
-        &indexer_config.thread_pool,
+        indexer_config.thread_pool(),
         indexer_config.grenad_parameters(),
         db_fields_ids_map,
         new_fields_ids_map,

@@ -48,6 +48,7 @@ pub struct ExperimentalFeaturesApi;
             render_route: Some(false),
             tasks_streaming_route: Some(false),
             mcp_route: Some(false),
+            ignore_embedder_failure: Some(false),
         })),
         (status = 401, description = "The authorization header is missing.", body = ResponseError, content_type = "application/json", example = json!(
             {
@@ -128,6 +129,9 @@ pub struct RuntimeTogglableFeatures {
     /// Enable the `POST /mcp` route
     #[request(default)]
     pub mcp_route: Option<bool>,
+    /// Ignore embedder failure
+    #[request(default)]
+    pub ignore_embedder_failure: Option<bool>,
 }
 
 impl From<meilisearch_types::features::RuntimeTogglableFeatures> for RuntimeTogglableFeatures {
@@ -150,6 +154,7 @@ impl From<meilisearch_types::features::RuntimeTogglableFeatures> for RuntimeTogg
             render_route,
             tasks_streaming_route,
             mcp_route,
+            ignore_embedder_failure,
         } = value;
 
         Self {
@@ -170,6 +175,7 @@ impl From<meilisearch_types::features::RuntimeTogglableFeatures> for RuntimeTogg
             render_route: Some(render_route),
             tasks_streaming_route: Some(tasks_streaming_route),
             mcp_route: Some(mcp_route),
+            ignore_embedder_failure,
         }
     }
 }
@@ -193,6 +199,7 @@ pub struct PatchExperimentalFeatureAnalytics {
     legacy_search: bool,
     render_route: bool,
     mcp_route: bool,
+    ignore_embedder_failure: Option<bool>,
 }
 
 impl Aggregate for PatchExperimentalFeatureAnalytics {
@@ -219,6 +226,7 @@ impl Aggregate for PatchExperimentalFeatureAnalytics {
             legacy_search: new.legacy_search,
             render_route: new.render_route,
             mcp_route: new.mcp_route,
+            ignore_embedder_failure: new.ignore_embedder_failure,
         })
     }
 
@@ -252,6 +260,7 @@ impl Aggregate for PatchExperimentalFeatureAnalytics {
             legacy_search: Some(false),
             render_route: Some(false),
             mcp_route: Some(false),
+            ignore_embedder_failure: Some(false),
          })),
         (status = 401, description = "The authorization header is missing.", body = ResponseError, content_type = "application/json", example = json!(
             {
@@ -315,6 +324,10 @@ async fn patch_features(
             .tasks_streaming_route
             .unwrap_or(old_features.tasks_streaming_route),
         mcp_route: new_features.0.mcp_route.unwrap_or(old_features.mcp_route),
+        ignore_embedder_failure: new_features
+            .0
+            .ignore_embedder_failure
+            .or(old_features.ignore_embedder_failure),
     };
 
     // explicitly destructure for analytics rather than using the `Serialize` implementation, because
@@ -338,6 +351,7 @@ async fn patch_features(
         render_route,
         tasks_streaming_route,
         mcp_route,
+        ignore_embedder_failure,
     } = new_features;
 
     analytics.publish(
@@ -359,6 +373,7 @@ async fn patch_features(
             render_route,
             tasks_streaming_route,
             mcp_route,
+            ignore_embedder_failure,
         },
         &req,
     );

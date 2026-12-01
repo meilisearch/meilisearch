@@ -8,27 +8,7 @@ pub const DEFAULT_CHAT_SEARCH_Q_PARAM_PROMPT: &str = "The search query string us
 pub const DEFAULT_CHAT_SEARCH_FILTER_PARAM_PROMPT: &str = "The search filter string used to find relevant documents in the index. It supports parentheses, `=`, `!=`, `>=`, `>`, `<=`, `<`, `IN`, `NOT IN`, `TO`, `EXISTS`, `NOT EXISTS`, `IS NULL`, `IS NOT NULL`, `IS EMPTY`, `IS NOT EMPTY`, `_geoRadius`, or `_geoBoundingBox`. Here is an example: \"price > 100 AND category = 'electronics'\". The following is a list of fields that can be filtered on: ";
 pub const DEFAULT_CHAT_SEARCH_INDEX_UID_PARAM_PROMPT: &str = "The name of the index to search within. An index is a collection of documents organized for search. Selecting the right index ensures the most relevant results for the user query.";
 
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct RuntimeTogglableFeatures {
-    pub metrics: bool,
-    pub logs_route: bool,
-    pub tasks_streaming_route: bool,
-    pub edit_documents_by_function: bool,
-    pub contains_filter: bool,
-    pub dynamic_search_rules: bool,
-    pub network: bool,
-    pub get_task_documents_route: bool,
-    pub task_queue_compaction_route: bool,
-    pub composite_embedders: bool,
-    pub chat_completions: bool,
-    pub multimodal: bool,
-    pub foreign_keys: bool,
-    pub disable_documents_fetch_queue: bool,
-    pub legacy_search: Option<bool>,
-    pub render_route: bool,
-    pub mcp_route: bool,
-}
+pub type RuntimeTogglableFeatures = milli::update::RuntimeTogglableFeatures;
 
 #[derive(Default, Debug, Clone, Copy)]
 pub struct InstanceTogglableFeatures {

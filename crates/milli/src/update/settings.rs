@@ -13,7 +13,7 @@ use time::OffsetDateTime;
 use super::chat::ChatSearchParams;
 use super::del_add::{DelAdd, DelAddOperation};
 use super::index_documents::{IndexDocumentsConfig, Transform};
-use super::{ChatSettings, IndexerConfig};
+use super::ChatSettings;
 use crate::attribute_patterns::{match_field_legacy, PatternMatch};
 use crate::constants::{
     RESERVED_GEOJSON_FIELD_NAME, RESERVED_GEO_FIELD_NAME, RESERVED_GEO_LAT_FIELD_NAME,
@@ -35,7 +35,7 @@ use crate::proximity::ProximityPrecision;
 use crate::update::index_documents::IndexDocumentsMethod;
 use crate::update::new::indexer::{reindex, update_index};
 use crate::update::new::steps::SettingsIndexerStep;
-use crate::update::{IndexDocuments, UpdateIndexingStep};
+use crate::update::{IndexDocuments, IndexerConfig, UpdateIndexingStep};
 use crate::vector::db::{FragmentConfigs, IndexEmbeddingConfig};
 use crate::vector::embedder::{openai, rest};
 use crate::vector::json_template::JsonTemplate;
@@ -196,7 +196,7 @@ pub struct Settings<'a, 't, 'i> {
     wtxn: &'t mut heed::RwTxn<'i>,
     index: &'i Index,
 
-    indexer_config: &'a IndexerConfig,
+    indexer_config: IndexerConfig<'a>,
 
     searchable_fields: Setting<Vec<String>>,
     displayed_fields: Setting<Vec<String>>,
@@ -235,7 +235,7 @@ impl<'a, 't, 'i> Settings<'a, 't, 'i> {
     pub fn new(
         wtxn: &'t mut heed::RwTxn<'i>,
         index: &'i Index,
-        indexer_config: &'a IndexerConfig,
+        indexer_config: IndexerConfig<'a>,
     ) -> Settings<'a, 't, 'i> {
         Settings {
             wtxn,
@@ -1608,7 +1608,7 @@ impl<'a, 't, 'i> Settings<'a, 't, 'i> {
         progress.update_progress(SettingsIndexerStep::ChangingVectorStore);
 
         // force the old indexer if the environment says so
-        if self.indexer_config.experimental_no_edition_2024_for_settings {
+        if self.indexer_config.experimental_no_edition_2024_for_settings() {
             progress.update_progress(SettingsIndexerStep::UsingStableIndexer);
             return self
                 .legacy_execute(
@@ -1685,14 +1685,14 @@ impl<'a, 't, 'i> Settings<'a, 't, 'i> {
             reindex(
                 self.wtxn,
                 self.index,
-                &self.indexer_config.thread_pool,
+                self.indexer_config.thread_pool(),
                 self.indexer_config.grenad_parameters(),
                 &inner_settings_diff,
                 must_stop_processing,
                 progress,
                 ip_policy,
                 embedder_stats,
-                self.indexer_config.embedder_failure_modes,
+                self.indexer_config.embedder_failure_modes(),
             )
             .map(Some)
         } else {
