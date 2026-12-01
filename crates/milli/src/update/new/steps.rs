@@ -31,9 +31,6 @@ make_enum_progress! {
 
 make_enum_progress! {
     pub enum SettingsIndexerStep {
-        ChangingVectorStore,
-        UsingStableIndexer,
-        UsingExperimentalIndexer,
         DeletingOldWordFidDocids,
         DeletingOldFidWordCountDocids,
         DeletingOldWordPrefixFidDocids,

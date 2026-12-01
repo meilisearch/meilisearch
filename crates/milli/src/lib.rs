@@ -101,10 +101,7 @@ pub use self::search::{
     PinDoc, Precedence, Search, SearchResult, SemanticSearch, TermsMatchingStrategy,
     DEFAULT_VALUES_PER_FACET,
 };
-pub use self::update::{
-    ChannelCongestion, EmbedderFailureModes, FragmentDiff, InnerIndexSettings,
-    InnerIndexSettingsDiff, SettingsDelta,
-};
+pub(crate) use self::update::{ChannelCongestion, EmbedderFailureModes};
 
 pub type Result<T, E = error::Error> = std::result::Result<T, E>;
 

@@ -45,6 +45,7 @@ use crate::{
     FilterableAttributesFeatures, GlobalFieldsIdsMap, Index, InternalError, MustStopProcessing,
     PatternMatch, Result, ThreadPoolNoAbort,
 };
+pub use extract::request_threads;
 
 pub(crate) mod de;
 pub mod document_changes;

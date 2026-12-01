@@ -13,7 +13,7 @@ use super::extract::{
     merge_caches_sorted, transpose_and_freeze_caches, BalancedCaches, DelAddRoaringBitmap,
     FacetKind, GeoExtractorData,
 };
-use crate::update::facet::new_incremental::FacetFieldIdChange;
+use crate::update::facet::incremental::FacetFieldIdChange;
 use crate::{
     CboRoaringBitmapCodec, FieldId, GeoPoint, Index, InternalError, MustStopProcessing, Result,
 };

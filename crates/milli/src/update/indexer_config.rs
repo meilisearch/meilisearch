@@ -22,7 +22,6 @@ pub struct StaticIndexerConfig {
     pub thread_pool: ThreadPoolNoAbort,
     pub max_positions_per_attributes: Option<u32>,
     pub skip_index_budget: bool,
-    pub experimental_no_edition_2024_for_settings: bool,
     pub s3_snapshot_options: Option<S3SnapshotOptions>,
     pub embedder_failure_modes: EmbedderFailureModes,
 }
@@ -105,10 +104,6 @@ impl<'a> IndexerConfig<'a> {
         self.static_indexer_config.skip_index_budget
     }
 
-    pub fn experimental_no_edition_2024_for_settings(&self) -> bool {
-        self.static_indexer_config.experimental_no_edition_2024_for_settings
-    }
-
     pub fn max_memory(&self) -> Option<usize> {
         self.static_indexer_config.max_memory
     }
@@ -179,7 +174,6 @@ impl Default for StaticIndexerConfig {
             chunk_compression_level: None,
             max_positions_per_attributes: None,
             skip_index_budget: false,
-            experimental_no_edition_2024_for_settings: false,
             s3_snapshot_options: None,
             embedder_failure_modes: EmbedderFailureModes::default(),
         }

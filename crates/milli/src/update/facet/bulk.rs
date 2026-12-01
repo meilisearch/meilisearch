@@ -33,24 +33,6 @@ pub struct FacetsUpdateBulk<'i> {
 }
 
 impl<'i> FacetsUpdateBulk<'i> {
-    pub fn new(
-        index: &'i Index,
-        field_ids: Vec<FieldId>,
-        facet_type: FacetType,
-        delta_data: Merger<BufReader<File>, MergeDeladdCboRoaringBitmaps>,
-        group_size: u8,
-        min_level_size: u8,
-    ) -> FacetsUpdateBulk<'i> {
-        FacetsUpdateBulk {
-            index,
-            field_ids,
-            group_size,
-            min_level_size,
-            facet_type,
-            delta_data: Some(delta_data),
-        }
-    }
-
     pub fn new_not_updating_level_0(
         index: &'i Index,
         field_ids: Vec<FieldId>,

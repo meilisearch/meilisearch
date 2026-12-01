@@ -14,8 +14,10 @@ use byte_unit::{Byte, ParseError, UnitType};
 use clap::Parser;
 use itertools::Itertools as _;
 use meilisearch_types::features::InstanceTogglableFeatures;
-use meilisearch_types::milli::update::{S3SnapshotOptions, StaticIndexerConfig};
-use meilisearch_types::milli::{EmbedderFailureModes, ThreadPoolNoAbortBuilder};
+use meilisearch_types::milli::update::{
+    EmbedderFailureModes, S3SnapshotOptions, StaticIndexerConfig,
+};
+use meilisearch_types::milli::ThreadPoolNoAbortBuilder;
 use rustls::server::{ServerSessionMemoryCache, WebPkiClientVerifier};
 use rustls::RootCertStore;
 use rustls_pemfile::{certs, ec_private_keys, rsa_private_keys};
@@ -895,7 +897,7 @@ impl TryFrom<&IndexerOpts> for StaticIndexerConfig {
             max_indexing_memory,
             max_indexing_threads,
             skip_index_budget,
-            experimental_no_edition_2024_for_settings,
+            experimental_no_edition_2024_for_settings: _,
             experimental_config_embedder_failure_modes,
         } = other;
 
@@ -914,7 +916,6 @@ impl TryFrom<&IndexerOpts> for StaticIndexerConfig {
             max_threads: max_indexing_threads.0,
             max_positions_per_attributes: None,
             skip_index_budget: *skip_index_budget,
-            experimental_no_edition_2024_for_settings: *experimental_no_edition_2024_for_settings,
             chunk_compression_type: Default::default(),
             chunk_compression_level: Default::default(),
             documents_chunk_size: Default::default(),
