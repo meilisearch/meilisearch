@@ -547,7 +547,7 @@ pub struct BrowseQuery {
     /// for pagination through large document sets.
     ///
     /// For example, to get documents 151-170, set `offset=150` and `limit=20`.
-    #[request(default, schema_default = 0, error = DeserrJsonError<InvalidDocumentOffset>, example = 150)]
+    #[request(default, error = DeserrJsonError<InvalidDocumentOffset>, example = 150)]
     pub offset: usize,
     /// Maximum number of documents to return in a single response. Use
     /// together with `offset` for pagination. Higher values return more
@@ -567,7 +567,7 @@ pub struct BrowseQuery {
     /// export vector data.
     ///
     /// Note that this can significantly increase response size.
-    #[request(default, schema_default = false, error = DeserrJsonError<InvalidDocumentRetrieveVectors>, example = true)]
+    #[request(default, error = DeserrJsonError<InvalidDocumentRetrieveVectors>, example = true)]
     pub retrieve_vectors: bool,
     /// Array of specific document IDs to retrieve. Only documents with
     /// matching [primary key](https://www.meilisearch.com/docs/learn/getting_started/primary_key) values will be returned. If not specified, all

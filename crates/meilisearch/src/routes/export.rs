@@ -157,6 +157,6 @@ pub struct ExportIndexSettings {
     #[request(default, error = DeserrJsonError<InvalidExportIndexFilter>, schema_type = Option<String>, example = json!("genres = action"))]
     pub filter: Option<Value>,
     /// Whether to override settings on the destination index
-    #[request(default, schema_default = false, error = DeserrJsonError<InvalidExportIndexOverrideSettings>, schema_type = Option<bool>, example = json!(true))]
+    #[request(default, error = DeserrJsonError<InvalidExportIndexOverrideSettings>, schema_type = Option<bool>, example = json!(true))]
     pub override_settings: bool,
 }

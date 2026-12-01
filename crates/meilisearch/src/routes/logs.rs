@@ -117,12 +117,12 @@ pub struct GetLogs {
     /// Output format for log entries. `human` provides readable text output,
     /// `json` provides structured JSON for parsing, and `profile` outputs
     /// Firefox profiler format for performance visualization.
-    #[request(schema_default = LogMode::default, error = DeserrJsonError<BadRequest>)]
+    #[request(default, error = DeserrJsonError<BadRequest>)]
     mode: LogMode,
 
     /// Enable memory profiling (only useful with profile mode, significantly
     /// slows down the engine)
-    #[request(default, schema_default = false, error = DeserrJsonError<BadRequest>)]
+    #[request(default, error = DeserrJsonError<BadRequest>)]
     profile_memory: bool,
 }
 

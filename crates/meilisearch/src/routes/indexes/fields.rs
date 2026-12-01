@@ -149,7 +149,7 @@ pub struct FieldLocalizedConfig<'a> {
 #[derive(Debug, Clone)]
 pub struct ListFields {
     /// Number of fields to skip.
-    #[request(default, schema_default = 0, error = DeserrJsonError<InvalidIndexOffset>)]
+    #[request(default, error = DeserrJsonError<InvalidIndexOffset>)]
     pub offset: usize,
     /// Maximum number of fields to return.
     #[request(default = PAGINATION_DEFAULT_LIMIT, schema_default = crate::routes::PAGINATION_DEFAULT_LIMIT_FN, error = DeserrJsonError<InvalidIndexLimit>)]

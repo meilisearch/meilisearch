@@ -56,7 +56,7 @@ pub struct ListRulesFilter {
 #[derive(Debug)]
 pub struct ListRules {
     /// Number of rules to skip.
-    #[request(default, schema_default = 0, error = DeserrJsonError<InvalidDynamicSearchRuleOffset>)]
+    #[request(default, error = DeserrJsonError<InvalidDynamicSearchRuleOffset>)]
     pub offset: usize,
     /// Maximum number of rules to return.
     #[request(default = PAGINATION_DEFAULT_LIMIT, schema_default = crate::routes::PAGINATION_DEFAULT_LIMIT_FN, error = DeserrJsonError<InvalidDynamicSearchRuleLimit>)]
@@ -69,7 +69,7 @@ pub struct ListRules {
     /// - Enabling this boolean adds additional information about the future state of the
     /// dynamic search rules in the response, such as whether there are pending dynamic search rules tasks or not.
     /// - Enabling this boolean requires the Enterprise Edition.
-    #[request(default, schema_default = false, error = DeserrJsonError<InvalidDynamicSearchRuleShowTarget>)]
+    #[request(default, error = DeserrJsonError<InvalidDynamicSearchRuleShowTarget>)]
     pub show_target: bool,
 }
 

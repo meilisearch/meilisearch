@@ -534,7 +534,7 @@ impl RequestFieldAttr {
             Ok(())
         })?;
 
-        let default_or_required = res_default_or_required
+        let mut default_or_required = res_default_or_required
             .ok_or_else(|| attr.span().error("`required` or `default` is mandatory"))?;
 
         let lacks_schema_default =
@@ -547,11 +547,21 @@ impl RequestFieldAttr {
         }
         // `Option` and `Setting` fields default to "not set", which has no value to document
         if lacks_schema_default && !no_schema_default && !is_optional_type(field_type) {
-            return Err(attr
-                .span()
-                .error("missing `schema_default` for a field with a default value")
-                .help("add `schema_default = <value>` so the default appears in the OpenAPI schema, or `no_schema_default` if it cannot be expressed as a fixed value")
-                .into());
+            match &mut default_or_required {
+                // A plain `default` uses the type's `Default` impl, so the schema can use it too
+                DefaultOrRequired::Default { deserr: None, schema } => {
+                    *schema = Some(parse_quote!(
+                        json!(<#field_type as ::std::default::Default>::default())
+                    ));
+                }
+                _ => {
+                    return Err(attr
+                        .span()
+                        .error("missing `schema_default` for a field with a custom default value")
+                        .help("add `schema_default = <value>` so the default appears in the OpenAPI schema, or `no_schema_default` if it cannot be expressed as a fixed value")
+                        .into());
+                }
+            }
         }
 
         Ok(Self { deserr_attrs, schema_attrs, serde_attrs, default_or_required, ty })

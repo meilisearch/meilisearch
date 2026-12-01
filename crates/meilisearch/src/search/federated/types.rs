@@ -50,7 +50,7 @@ pub struct FederationOptions {
     /// Values less than 1.0 make hits from this query less likely to appear in final results; values greater than 1.0 make them more likely.
     ///
     /// Must be a positive number.
-    #[request(default, schema_default = 1.0, error = DeserrJsonError<InvalidMultiSearchWeight>, schema_type = f64)]
+    #[request(default, error = DeserrJsonError<InvalidMultiSearchWeight>, schema_type = f64)]
     pub weight: Weight,
 
     /// Remote server to send this query to
@@ -112,7 +112,7 @@ pub struct Federation {
     pub hits_per_page: Option<usize>,
     /// Facets to retrieve per index
     // We hide the fact that it's possible to define facets as null because utoipa::Schema doesn't support BTreeMap<_, Option<_>>.
-    #[request(default, schema_default = json!({}), schema_type = BTreeMap<IndexUid, AttributePatterns>, error = DeserrJsonError<InvalidMultiSearchFacetsByIndex>)]
+    #[request(default, schema_type = BTreeMap<IndexUid, AttributePatterns>, error = DeserrJsonError<InvalidMultiSearchFacetsByIndex>)]
     pub facets_by_index: BTreeMap<IndexUid, Option<AttributePatterns>>,
     /// Options for merging facets from multiple indexes
     #[request(default, error = DeserrJsonError<InvalidMultiSearchMergeFacets>, skip_serializing_if = "Option::is_none")]
@@ -127,7 +127,7 @@ pub struct Federation {
     pub distinct: Option<String>,
 
     /// Whether to include performance details in the response
-    #[request(default, schema_default = false, error = DeserrJsonError<InvalidSearchShowPerformanceDetails>)]
+    #[request(default, error = DeserrJsonError<InvalidSearchShowPerformanceDetails>)]
     pub show_performance_details: bool,
 
     /// Personalize search results

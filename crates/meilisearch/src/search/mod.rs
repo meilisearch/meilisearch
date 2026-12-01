@@ -196,7 +196,7 @@ pub struct SearchQuery {
     /// This is useful when you need custom highlighting.
     ///
     /// Note: reports match positions in all attributes, even non-searchable ones. Positions are measured in bytes, not characters.
-    #[request(default, schema_default = false, error = DeserrJsonError<InvalidSearchShowMatchesPosition>)]
+    #[request(default, error = DeserrJsonError<InvalidSearchShowMatchesPosition>)]
     pub show_matches_position: bool,
     /// A [filter](https://www.meilisearch.com/docs/learn/filtering_and_sorting/filter_search_results) expression to narrow results.
     ///
@@ -247,7 +247,7 @@ pub struct SearchQuery {
     /// **`all`**: Only returns documents that contain all query terms. Meilisearch does not relax the query even if fewer than `limit` documents match.
     ///
     /// **`frequency`**: Returns documents containing all query terms first. If there are not enough, removes one term at a time starting with the word that is most frequent in the dataset, giving more weight to rarer terms (e.g. in "white cotton shirt", prioritizes documents containing "white" if "shirt" is very common).
-    #[request(default, schema_default = json!("last"), error = DeserrJsonError<InvalidSearchMatchingStrategy>)]
+    #[request(default, error = DeserrJsonError<InvalidSearchMatchingStrategy>)]
     pub matching_strategy: MatchingStrategy,
     /// Restrict the search to the listed attributes only.
     ///
@@ -290,7 +290,7 @@ pub struct SearchQuery {
     /// When true, the response includes document and query embeddings in each hit's `_vectors` field.
     ///
     /// The `_vectors` field must be listed in [displayedAttributes](https://www.meilisearch.com/docs/reference/api/settings/update-all-settings#body-displayed-attributes-one-of-0) for it to appear.
-    #[request(default, schema_default = false, error = DeserrJsonError<InvalidSearchRetrieveVectors>)]
+    #[request(default, error = DeserrJsonError<InvalidSearchRetrieveVectors>)]
     pub retrieve_vectors: bool,
     /// For [multimodal search](https://www.meilisearch.com/docs/learn/ai_powered_search/image_search_with_multimodal_embeddings): provide data (e.g. image, text) that populates a single search fragment configured in index settings.
     ///
@@ -327,15 +327,15 @@ pub struct SearchQuery {
     /// See [ranking score](https://www.meilisearch.com/docs/learn/relevancy/ranking_score).
     ///
     /// The `sort` ranking rule does not affect the value of `_rankingScore`.
-    #[request(default, schema_default = false, error = DeserrJsonError<InvalidSearchShowRankingScore>)]
+    #[request(default, error = DeserrJsonError<InvalidSearchShowRankingScore>)]
     pub show_ranking_score: bool,
     /// When true, each document includes `_rankingScoreDetails`, which breaks down the score contribution of each [ranking rule](https://www.meilisearch.com/docs/learn/relevancy/ranking_rules).
     ///
     /// Useful for debugging relevancy.
-    #[request(default, schema_default = false, error = DeserrJsonError<InvalidSearchShowRankingScoreDetails>)]
+    #[request(default, error = DeserrJsonError<InvalidSearchShowRankingScoreDetails>)]
     pub show_ranking_score_details: bool,
     /// When true, the response includes a `performanceDetails` object with a timing breakdown of the query processing.
-    #[request(default, schema_default = false, error = DeserrJsonError<InvalidSearchShowPerformanceDetails>)]
+    #[request(default, error = DeserrJsonError<InvalidSearchShowPerformanceDetails>)]
     pub show_performance_details: bool,
     /// An inline [search rule](/capabilities/search_rules/overview) to apply to this query.
     ///
@@ -659,7 +659,7 @@ pub struct HybridQuery {
     /// Balance between keyword (0.0) and semantic (1.0) search.
     ///
     /// When `q` is empty and this value is greater than 0, Meilisearch performs a pure semantic search.
-    #[request(default, schema_default = 0.5, schema_type = f32, error = DeserrJsonError<InvalidSearchSemanticRatio>)]
+    #[request(default, schema_type = f32, error = DeserrJsonError<InvalidSearchSemanticRatio>)]
     pub semantic_ratio: SemanticRatio,
     /// Name of the embedder used for hybrid search. Must match an embedder configured in the index settings.
     #[request(required, error = DeserrJsonError<InvalidSearchEmbedder>)]
@@ -837,7 +837,7 @@ pub struct SearchQueryWithIndex {
     #[request(default, schema_default = DEFAULT_HIGHLIGHT_POST_TAG, error = DeserrJsonError<InvalidSearchHighlightPostTag>, default = DEFAULT_HIGHLIGHT_POST_TAG())]
     pub highlight_post_tag: String,
     /// Return matching terms location
-    #[request(default, schema_default = false, error = DeserrJsonError<InvalidSearchShowMatchesPosition>, default)]
+    #[request(default, error = DeserrJsonError<InvalidSearchShowMatchesPosition>, default)]
     pub show_matches_position: bool,
     /// Filter queries by an attribute's value
     #[request(default, error = DeserrJsonError<InvalidSearchFilter>)]
@@ -853,7 +853,7 @@ pub struct SearchQueryWithIndex {
     #[request(default, error = DeserrJsonError<InvalidSearchFacets>)]
     pub facets: Option<AttributePatterns>,
     /// Strategy used to match query terms within documents
-    #[request(default, schema_default = json!("last"), error = DeserrJsonError<InvalidSearchMatchingStrategy>)]
+    #[request(default, error = DeserrJsonError<InvalidSearchMatchingStrategy>)]
     pub matching_strategy: MatchingStrategy,
     /// Restrict search to the specified attributes
     #[request(default, error = DeserrJsonError<InvalidSearchAttributesToSearchOn>)]
@@ -876,7 +876,7 @@ pub struct SearchQueryWithIndex {
     #[request(default, error = DeserrJsonError<InvalidSearchVector>)]
     pub vector: Option<Vec<f32>>,
     /// Return document and query vector data
-    #[request(default, schema_default = false, error = DeserrJsonError<InvalidSearchRetrieveVectors>)]
+    #[request(default, error = DeserrJsonError<InvalidSearchRetrieveVectors>)]
     pub retrieve_vectors: bool,
     /// Perform AI-powered search queries with multimodal content
     ///
@@ -899,10 +899,10 @@ pub struct SearchQueryWithIndex {
     #[request(default, error = DeserrJsonError<InvalidSearchUseNetwork>)]
     pub use_network: Option<bool>,
     /// Display the global ranking score of a document
-    #[request(default, schema_default = false, error = DeserrJsonError<InvalidSearchShowRankingScore>)]
+    #[request(default, error = DeserrJsonError<InvalidSearchShowRankingScore>)]
     pub show_ranking_score: bool,
     /// Adds a detailed global ranking score field
-    #[request(default, schema_default = false, error = DeserrJsonError<InvalidSearchShowRankingScoreDetails>)]
+    #[request(default, error = DeserrJsonError<InvalidSearchShowRankingScoreDetails>)]
     pub show_ranking_score_details: bool,
     /// Adds a detailed performance details field
     #[request(default, error = DeserrJsonError<InvalidSearchShowPerformanceDetails>)]
@@ -927,9 +927,9 @@ pub struct InlineDynamicSearchRule {
     precedence: Option<u64>,
     #[request(default = true, schema_default = true)]
     active: bool,
-    #[request(default, schema_default = json!({}), error = DeserrJsonError<InvalidDynamicSearchRuleConditions>)]
+    #[request(default, error = DeserrJsonError<InvalidDynamicSearchRuleConditions>)]
     conditions: Conditions,
-    #[request(default, schema_default = json!({}))]
+    #[request(default)]
     actions: RuleActions,
 }
 
@@ -1145,16 +1145,16 @@ pub struct SimilarQuery {
     #[request(default, error = DeserrJsonError<InvalidSimilarAttributesToRetrieve>)]
     pub attributes_to_retrieve: Option<BTreeSet<String>>,
     /// Return document vector data
-    #[request(default, schema_default = false, error = DeserrJsonError<InvalidSimilarRetrieveVectors>)]
+    #[request(default, error = DeserrJsonError<InvalidSimilarRetrieveVectors>)]
     pub retrieve_vectors: bool,
     /// Display the global ranking score of a document
-    #[request(default, schema_default = false, error = DeserrJsonError<InvalidSimilarShowRankingScore>)]
+    #[request(default, error = DeserrJsonError<InvalidSimilarShowRankingScore>)]
     pub show_ranking_score: bool,
     /// Adds a detailed global ranking score field
-    #[request(default, schema_default = false, error = DeserrJsonError<InvalidSimilarShowRankingScoreDetails>)]
+    #[request(default, error = DeserrJsonError<InvalidSimilarShowRankingScoreDetails>)]
     pub show_ranking_score_details: bool,
     /// Adds a detailed performance details field
-    #[request(default, schema_default = false, error = DeserrJsonError<InvalidSimilarShowPerformanceDetails>)]
+    #[request(default, error = DeserrJsonError<InvalidSimilarShowPerformanceDetails>)]
     pub show_performance_details: bool,
     /// Excludes results with low ranking scores
     #[request(default, error = DeserrJsonError<InvalidSimilarRankingScoreThreshold>, schema_type = f64)]
