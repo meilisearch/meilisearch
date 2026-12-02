@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 use std::time::{Duration, Instant};
 
 use papaya::HashMap;
@@ -23,7 +24,7 @@ pub struct Network {
     pub version: Uuid,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Remote {
     pub url: String,
@@ -33,6 +34,31 @@ pub struct Remote {
     pub write_api_key: Option<String>,
     #[serde(skip_deserializing)]
     pub status: route::Status,
+}
+
+impl fmt::Debug for Remote {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Remote { url, search_api_key, write_api_key, status } = self;
+
+        let redacted_search_api_key = search_api_key.as_ref().map(|api_key| {
+            let mut api_key = api_key.to_owned();
+            crate::settings::hide_secret(&mut api_key, 0);
+            api_key
+        });
+
+        let redacted_write_api_key = write_api_key.as_ref().map(|api_key| {
+            let mut api_key = api_key.to_owned();
+            crate::settings::hide_secret(&mut api_key, 0);
+            api_key
+        });
+
+        f.debug_struct("Remote")
+            .field("url", &url)
+            .field("search_api_key", &redacted_search_api_key)
+            .field("write_api_key", &redacted_write_api_key)
+            .field("status", &status)
+            .finish()
+    }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
