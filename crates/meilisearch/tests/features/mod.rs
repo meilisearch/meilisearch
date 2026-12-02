@@ -35,7 +35,7 @@ async fn experimental_features() {
       "legacySearch": false,
       "renderRoute": false,
       "mcpRoute": false,
-      "ignoreEmbedderFailure": null
+      "ignoreEmbedderFailure": false
     }
     "###);
 
@@ -61,7 +61,7 @@ async fn experimental_features() {
       "legacySearch": false,
       "renderRoute": false,
       "mcpRoute": false,
-      "ignoreEmbedderFailure": null
+      "ignoreEmbedderFailure": false
     }
     "###);
 
@@ -87,7 +87,7 @@ async fn experimental_features() {
       "legacySearch": false,
       "renderRoute": false,
       "mcpRoute": false,
-      "ignoreEmbedderFailure": null
+      "ignoreEmbedderFailure": false
     }
     "###);
 
@@ -114,7 +114,7 @@ async fn experimental_features() {
       "legacySearch": false,
       "renderRoute": false,
       "mcpRoute": false,
-      "ignoreEmbedderFailure": null
+      "ignoreEmbedderFailure": false
     }
     "###);
 
@@ -141,7 +141,7 @@ async fn experimental_features() {
       "legacySearch": false,
       "renderRoute": false,
       "mcpRoute": false,
-      "ignoreEmbedderFailure": null
+      "ignoreEmbedderFailure": false
     }
     "###);
 }
@@ -175,7 +175,7 @@ async fn experimental_feature_metrics() {
       "legacySearch": false,
       "renderRoute": false,
       "mcpRoute": false,
-      "ignoreEmbedderFailure": null
+      "ignoreEmbedderFailure": false
     }
     "###);
 
