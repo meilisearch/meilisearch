@@ -58,7 +58,7 @@ pub struct RuntimeTogglableFeatures {
     pub legacy_search: Option<bool>,
     pub render_route: bool,
     pub mcp_route: bool,
-    pub ignore_embedder_failure: Option<bool>,
+    pub ignore_embedder_failure: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -84,10 +84,10 @@ impl<'a> IndexerConfig<'a> {
     }
 
     pub fn embedder_failure_modes(&self) -> EmbedderFailureModes {
-        match self.runtime_features.ignore_embedder_failure {
-            Some(true) => EmbedderFailureModes::ignore_all(),
-            Some(false) => EmbedderFailureModes::default(),
-            None => self.static_indexer_config.embedder_failure_modes,
+        if self.runtime_features.ignore_embedder_failure {
+            EmbedderFailureModes::ignore_all()
+        } else {
+            self.static_indexer_config.embedder_failure_modes
         }
     }
 

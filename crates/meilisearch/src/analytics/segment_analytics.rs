@@ -401,7 +401,7 @@ impl Infos {
             ssl_tickets,
             experimental_no_edition_2024_for_settings,
             experimental_personalization: experimental_personalization_api_key.is_some(),
-            experimental_config_embedder_failure_modes: ignore_embedder_failure.is_some()
+            experimental_config_embedder_failure_modes: ignore_embedder_failure
                 || experimental_config_embedder_failure_modes.is_some(),
         }
     }

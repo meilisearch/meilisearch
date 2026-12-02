@@ -175,7 +175,7 @@ impl From<meilisearch_types::features::RuntimeTogglableFeatures> for RuntimeTogg
             render_route: Some(render_route),
             tasks_streaming_route: Some(tasks_streaming_route),
             mcp_route: Some(mcp_route),
-            ignore_embedder_failure,
+            ignore_embedder_failure: Some(ignore_embedder_failure),
         }
     }
 }
@@ -199,7 +199,7 @@ pub struct PatchExperimentalFeatureAnalytics {
     legacy_search: bool,
     render_route: bool,
     mcp_route: bool,
-    ignore_embedder_failure: Option<bool>,
+    ignore_embedder_failure: bool,
 }
 
 impl Aggregate for PatchExperimentalFeatureAnalytics {
@@ -327,7 +327,7 @@ async fn patch_features(
         ignore_embedder_failure: new_features
             .0
             .ignore_embedder_failure
-            .or(old_features.ignore_embedder_failure),
+            .unwrap_or(old_features.ignore_embedder_failure),
     };
 
     // explicitly destructure for analytics rather than using the `Serialize` implementation, because
