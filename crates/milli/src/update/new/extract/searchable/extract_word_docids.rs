@@ -632,8 +632,12 @@ impl WordDocidsExtractors {
             WordPositionExtraction::Skip
         };
 
+        let old_disabled_typos_terms = settings_delta.old_disabled_typos_terms();
+        let new_disabled_typos_terms = settings_delta.new_disabled_typos_terms();
+
         if old_word_position_enabled == WordPositionExtraction::Skip
             && new_word_position_enabled == WordPositionExtraction::Extract
+            || old_disabled_typos_terms != new_disabled_typos_terms
         {
             action = ActionToOperate::ReindexAllFields;
         } else {
@@ -745,9 +749,6 @@ impl WordDocidsExtractors {
 
             Ok((field_id, pattern_match))
         };
-
-        let old_disabled_typos_terms = settings_delta.old_disabled_typos_terms();
-        let new_disabled_typos_terms = settings_delta.new_disabled_typos_terms();
 
         // we must tokenize twice when we change global parameters like stop words,
         // the language settings, dictionary, separators, non-separators...
