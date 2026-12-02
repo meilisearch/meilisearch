@@ -2289,7 +2289,8 @@ async fn import_dump_v6_containing_experimental_features() {
       "disableDocumentsFetchQueue": false,
       "legacySearch": null,
       "renderRoute": false,
-      "mcpRoute": false
+      "mcpRoute": false,
+      "ignoreEmbedderFailure": null
     }
     "###);
 
@@ -2427,7 +2428,8 @@ async fn import_dump_v6_containing_batches_and_enqueued_tasks() {
       "disableDocumentsFetchQueue": false,
       "legacySearch": null,
       "renderRoute": false,
-      "mcpRoute": false
+      "mcpRoute": false,
+      "ignoreEmbedderFailure": null
     }
     "###);
 
@@ -2542,7 +2544,8 @@ async fn generate_and_import_dump_containing_vectors() {
       "disableDocumentsFetchQueue": false,
       "legacySearch": false,
       "renderRoute": false,
-      "mcpRoute": false
+      "mcpRoute": false,
+      "ignoreEmbedderFailure": null
     }
     "###);
 
