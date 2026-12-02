@@ -50,8 +50,6 @@ pub struct FederationOptions {
     /// Values less than 1.0 make hits from this query less likely to appear in final results; values greater than 1.0 make them more likely.
     ///
     /// Must be a positive number.
-    ///
-    /// Default: `1.0`.
     #[request(default, error = DeserrJsonError<InvalidMultiSearchWeight>, schema_type = f64)]
     pub weight: Weight,
 
@@ -103,10 +101,10 @@ impl std::ops::Deref for Weight {
 #[derive(Debug, Clone)]
 pub struct Federation {
     /// Maximum number of results to return across all queries
-    #[request(default = super::super::DEFAULT_SEARCH_LIMIT(), error = DeserrJsonError<InvalidSearchLimit>)]
+    #[request(default = super::super::DEFAULT_SEARCH_LIMIT(), schema_default = super::super::DEFAULT_SEARCH_LIMIT, error = DeserrJsonError<InvalidSearchLimit>)]
     pub limit: usize,
     /// Number of results to skip
-    #[request(default = super::super::DEFAULT_SEARCH_OFFSET(), error = DeserrJsonError<InvalidSearchOffset>)]
+    #[request(default = super::super::DEFAULT_SEARCH_OFFSET(), schema_default = super::super::DEFAULT_SEARCH_OFFSET, error = DeserrJsonError<InvalidSearchOffset>)]
     pub offset: usize,
     #[request(default, error = DeserrJsonError<InvalidSearchPage>, skip_serializing_if = "Option::is_none")]
     pub page: Option<usize>,

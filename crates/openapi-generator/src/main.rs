@@ -47,6 +47,10 @@ struct Cli {
     /// Check that query and body parameters have explicit required = true/false in code (no utoipa inference)
     #[arg(long)]
     check_params: bool,
+
+    /// Check that no schema property has a `null` default (useful for CI)
+    #[arg(long)]
+    check_defaults: bool,
 }
 
 fn main() -> Result<()> {
@@ -81,6 +85,10 @@ fn main() -> Result<()> {
     // Check that query and body parameters have explicit required = true/false in code
     if cli.check_params {
         check_params()?;
+    }
+
+    if cli.check_defaults {
+        check_no_null_property_default(&openapi)?;
     }
 
     // Presentation passes run after the checks, so the checks validate what the
@@ -192,6 +200,50 @@ fn check_all_routes_have_summaries(openapi: &Value) -> Result<()> {
     }
     print_doc_comment_help();
     anyhow::bail!("{} route(s) missing summary", missing_summaries.len());
+}
+
+/// Checks that no schema property has `"default": null`.
+///
+/// `#[routes::request]` gives no default to `Option` and `Setting` fields, but detects them by name
+/// only. An undetected one gets the `null` default of its type, which means "reset" for settings.
+fn check_no_null_property_default(openapi: &Value) -> Result<()> {
+    fn walk(node: &Value, path: &str, errors: &mut Vec<String>) {
+        match node {
+            Value::Object(map) => {
+                if let Some(properties) = map.get("properties").and_then(Value::as_object) {
+                    for (name, property) in properties {
+                        if property.get("default").is_some_and(Value::is_null) {
+                            errors.push(format!("{path}/properties/{name}"));
+                        }
+                    }
+                }
+                for (key, value) in map {
+                    walk(value, &format!("{path}/{key}"), errors);
+                }
+            }
+            Value::Array(items) => {
+                for (i, item) in items.iter().enumerate() {
+                    walk(item, &format!("{path}/{i}"), errors);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let mut errors = Vec::new();
+    walk(openapi, "#", &mut errors);
+
+    if errors.is_empty() {
+        println!("No schema property has a null default.");
+        return Ok(());
+    }
+
+    eprintln!("The following schema properties have a null default:");
+    for error in &errors {
+        eprintln!("  - {error}");
+    }
+    eprintln!("\nIf the field type is an alias of `Option` or `Setting`, use the full type name. Otherwise, add `no_schema_default` or `schema_default` to its `#[request]` attribute.");
+    anyhow::bail!("{} schema property(ies) with a null default", errors.len());
 }
 
 /// Checks that all routes have a description field.

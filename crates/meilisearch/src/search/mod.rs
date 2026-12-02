@@ -247,8 +247,6 @@ pub struct SearchQuery {
     /// **`all`**: Only returns documents that contain all query terms. Meilisearch does not relax the query even if fewer than `limit` documents match.
     ///
     /// **`frequency`**: Returns documents containing all query terms first. If there are not enough, removes one term at a time starting with the word that is most frequent in the dataset, giving more weight to rarer terms (e.g. in "white cotton shirt", prioritizes documents containing "white" if "shirt" is very common).
-    ///
-    /// Default: `last`.
     #[request(default, error = DeserrJsonError<InvalidSearchMatchingStrategy>)]
     pub matching_strategy: MatchingStrategy,
     /// Restrict the search to the listed attributes only.
@@ -661,8 +659,6 @@ pub struct HybridQuery {
     /// Balance between keyword (0.0) and semantic (1.0) search.
     ///
     /// When `q` is empty and this value is greater than 0, Meilisearch performs a pure semantic search.
-    ///
-    /// Defaults to `0.5`.
     #[request(default, schema_type = f32, error = DeserrJsonError<InvalidSearchSemanticRatio>)]
     pub semantic_ratio: SemanticRatio,
     /// Name of the embedder used for hybrid search. Must match an embedder configured in the index settings.
@@ -826,19 +822,19 @@ pub struct SearchQueryWithIndex {
     #[request(default, error = DeserrJsonError<InvalidSearchAttributesToCrop>)]
     pub attributes_to_crop: Option<Vec<String>>,
     /// Maximum length of cropped value in words
-    #[request(default, error = DeserrJsonError<InvalidSearchCropLength>, default = DEFAULT_CROP_LENGTH())]
+    #[request(default, schema_default = DEFAULT_CROP_LENGTH, error = DeserrJsonError<InvalidSearchCropLength>, default = DEFAULT_CROP_LENGTH())]
     pub crop_length: usize,
     /// String marking crop boundaries
-    #[request(default, error = DeserrJsonError<InvalidSearchCropMarker>, default = DEFAULT_CROP_MARKER())]
+    #[request(default, schema_default = DEFAULT_CROP_MARKER, error = DeserrJsonError<InvalidSearchCropMarker>, default = DEFAULT_CROP_MARKER())]
     pub crop_marker: String,
     /// Highlight matching terms contained in an attribute
     #[request(default, error = DeserrJsonError<InvalidSearchAttributesToHighlight>)]
     pub attributes_to_highlight: Option<HashSet<String>>,
     /// String inserted at the start of a highlighted term
-    #[request(default, error = DeserrJsonError<InvalidSearchHighlightPreTag>, default = DEFAULT_HIGHLIGHT_PRE_TAG())]
+    #[request(default, schema_default = DEFAULT_HIGHLIGHT_PRE_TAG, error = DeserrJsonError<InvalidSearchHighlightPreTag>, default = DEFAULT_HIGHLIGHT_PRE_TAG())]
     pub highlight_pre_tag: String,
     /// String inserted at the end of a highlighted term
-    #[request(default, error = DeserrJsonError<InvalidSearchHighlightPostTag>, default = DEFAULT_HIGHLIGHT_POST_TAG())]
+    #[request(default, schema_default = DEFAULT_HIGHLIGHT_POST_TAG, error = DeserrJsonError<InvalidSearchHighlightPostTag>, default = DEFAULT_HIGHLIGHT_POST_TAG())]
     pub highlight_post_tag: String,
     /// Return matching terms location
     #[request(default, error = DeserrJsonError<InvalidSearchShowMatchesPosition>, default)]
@@ -929,7 +925,7 @@ pub struct InlineDynamicSearchRule {
     uid: IndexUid,
     #[request(default)]
     precedence: Option<u64>,
-    #[request(default = true)]
+    #[request(default = true, schema_default = true)]
     active: bool,
     #[request(default, error = DeserrJsonError<InvalidDynamicSearchRuleConditions>)]
     conditions: Conditions,
