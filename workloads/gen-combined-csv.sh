@@ -8,22 +8,26 @@
 
 if [ $# -lt 2 ]
 then
-    echo "Usage: $0 <meili-report> <es-report> <output-report>"
+    echo "Usage: $0 <meili-report> <es-report> <output-report> <leftName?> <rightName?>"
+    echo
     echo "Example usage: ./gen-combined-csv.sh ft-frequency-typos elasticsearch-ft-typos clean-ft-typos"
     return
 fi
 
-echo 'Meili@20,ES@20,Meili@50,ES@50' > dbg-precision.csv
+local leftName="${4:-Meili}"
+local rightName="${5:-ES}"
+
+echo "$leftName@20,$rightName@20,$leftName@50,$rightName@50" > dbg-precision.csv
 xsv cat columns $1.csv $2.csv | xsv select 'precision@20[0],precision@20[1],precision@50[0],precision@50[1]' | xsv slice -s 1 -n >> dbg-precision.csv
-echo 'Meili@20,ES@20,Meili@50,ES@50' > precision-$3.csv
+echo "$leftName@20,$rightName@20,$leftName@50,$rightName@50" > precision-$3.csv
 xsv cat columns $1.csv $2.csv | xsv select 'precision@20[0],precision@20[1],precision@50[0],precision@50[1]' | xsv slice -s 1 -n >> precision-$3.csv
 
-echo 'Meili@20,ES@20,Meili@50,ES@50' > dbg-recall.csv
+echo "$leftName@20,$rightName@20,$leftName@50,$rightName@50" > dbg-recall.csv
 xsv cat columns $1.csv $2.csv | xsv select 'recall@20[0],recall@20[1],recall@50[0],recall@50[1]' | xsv slice -s 1 -n >> dbg-recall.csv
-echo 'Meili@20,ES@20,Meili@50,ES@50' > recall-$3.csv
+echo "$leftName@20,$rightName@20,$leftName@50,$rightName@50" > recall-$3.csv
 xsv cat columns $1.csv $2.csv | xsv select 'recall@20[0],recall@20[1],recall@50[0],recall@50[1]' | xsv slice -s 1 -n >> recall-$3.csv
 
-echo 'Meili@20,ES@20,Meili@50,ES@50' > dbg-ndcg.csv
+echo "$leftName@20,$rightName@20,$leftName@50,$rightName@50" > dbg-ndcg.csv
 xsv cat columns $1.csv $2.csv | xsv select 'nDCG@20[0],nDCG@20[1],nDCG@50[0],nDCG@50[1]' | xsv slice -s 1 -n >> dbg-ndcg.csv
-echo 'Meili@20,ES@20,Meili@50,ES@50' > ndcg-$3.csv
+echo "$leftName@20,$rightName@20,$leftName@50,$rightName@50" > ndcg-$3.csv
 xsv cat columns $1.csv $2.csv | xsv select 'nDCG@20[0],nDCG@20[1],nDCG@50[0],nDCG@50[1]' | xsv slice -s 1 -n >> ndcg-$3.csv
