@@ -172,7 +172,7 @@ pub struct LargeVectors {
 
 impl LargeVectors {
     pub fn read_embeddings(&self, dimensions: usize) -> impl Iterator<Item = &[f32]> {
-        self.embeddings.chunks_exact(dimensions).map(bytemuck::cast_slice)
+        self.embeddings.chunks_exact(dimensions * mem::size_of::<f32>()).map(bytemuck::cast_slice)
     }
 }
 
@@ -190,7 +190,11 @@ pub struct LargeVector {
 
 impl LargeVector {
     pub fn read_embedding(&self, dimensions: usize) -> &[f32] {
-        self.embedding.chunks_exact(dimensions).map(bytemuck::cast_slice).next().unwrap()
+        self.embedding
+            .chunks_exact(dimensions * mem::size_of::<f32>())
+            .map(bytemuck::cast_slice)
+            .next()
+            .unwrap()
     }
 }
 
@@ -1243,5 +1247,49 @@ impl GeoJsonSender<'_, '_> {
         )?;
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mmap_f32_slices(vectors: &[Vec<f32>]) -> Mmap {
+        let mut value_file = tempfile::tempfile().map(BufWriter::new).unwrap();
+        for embedding in vectors {
+            let mut embedding_bytes = bytemuck::cast_slice(embedding);
+            io::copy(&mut embedding_bytes, &mut value_file).unwrap();
+        }
+        let value_file = value_file.into_inner().unwrap();
+        unsafe { Mmap::map(&value_file).unwrap() }
+    }
+
+    #[test]
+    fn large_vectors_read_embeddings_by_f32_byte_size() {
+        for dimensions in [3usize, 1536] {
+            let expected = vec![
+                (0..dimensions).map(|i| i as f32 + 0.5).collect::<Vec<f32>>(),
+                (0..dimensions).map(|i| (i * 2) as f32 - 1.25).collect::<Vec<f32>>(),
+            ];
+            let large_vectors =
+                LargeVectors { docid: 1, embedder_id: 0, embeddings: mmap_f32_slices(&expected) };
+            let actual: Vec<Vec<f32>> =
+                large_vectors.read_embeddings(dimensions).map(|s| s.to_vec()).collect();
+            assert_eq!(actual, expected);
+        }
+    }
+
+    #[test]
+    fn large_vector_read_embedding_by_f32_byte_size() {
+        for dimensions in [3usize, 1536] {
+            let expected = (0..dimensions).map(|i| i as f32 * 0.25).collect::<Vec<f32>>();
+            let large_vector = LargeVector {
+                docid: 1,
+                embedder_id: 0,
+                extractor_id: 0,
+                embedding: mmap_f32_slices(std::slice::from_ref(&expected)),
+            };
+            assert_eq!(large_vector.read_embedding(dimensions), expected.as_slice());
+        }
     }
 }
