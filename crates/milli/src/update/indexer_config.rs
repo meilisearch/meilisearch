@@ -56,7 +56,6 @@ pub struct RuntimeTogglableFeatures {
     pub foreign_keys: bool,
     pub disable_documents_fetch_queue: bool,
     pub legacy_search: Option<bool>,
-    pub render_route: bool,
     pub mcp_route: bool,
     pub ignore_embedder_failure: bool,
 }

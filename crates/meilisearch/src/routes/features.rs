@@ -45,7 +45,6 @@ pub struct ExperimentalFeaturesApi;
             foreign_keys: Some(false),
             disable_documents_fetch_queue: Some(false),
             legacy_search: Some(false),
-            render_route: Some(false),
             tasks_streaming_route: Some(false),
             mcp_route: Some(false),
             ignore_embedder_failure: Some(false),
@@ -123,9 +122,6 @@ pub struct RuntimeTogglableFeatures {
     /// Enable legacy search pipeline
     #[request(default)]
     pub legacy_search: Option<bool>,
-    /// Enable the `POST /render-template` route
-    #[request(default)]
-    pub render_route: Option<bool>,
     /// Enable the `POST /mcp` route
     #[request(default)]
     pub mcp_route: Option<bool>,
@@ -151,7 +147,6 @@ impl From<meilisearch_types::features::RuntimeTogglableFeatures> for RuntimeTogg
             foreign_keys,
             disable_documents_fetch_queue,
             legacy_search,
-            render_route,
             tasks_streaming_route,
             mcp_route,
             ignore_embedder_failure,
@@ -172,7 +167,6 @@ impl From<meilisearch_types::features::RuntimeTogglableFeatures> for RuntimeTogg
             foreign_keys: Some(foreign_keys),
             disable_documents_fetch_queue: Some(disable_documents_fetch_queue),
             legacy_search,
-            render_route: Some(render_route),
             tasks_streaming_route: Some(tasks_streaming_route),
             mcp_route: Some(mcp_route),
             ignore_embedder_failure: Some(ignore_embedder_failure),
@@ -197,7 +191,6 @@ pub struct PatchExperimentalFeatureAnalytics {
     foreign_keys: bool,
     disable_documents_fetch_queue: bool,
     legacy_search: bool,
-    render_route: bool,
     mcp_route: bool,
     ignore_embedder_failure: bool,
 }
@@ -224,7 +217,6 @@ impl Aggregate for PatchExperimentalFeatureAnalytics {
             foreign_keys: new.foreign_keys,
             disable_documents_fetch_queue: new.disable_documents_fetch_queue,
             legacy_search: new.legacy_search,
-            render_route: new.render_route,
             mcp_route: new.mcp_route,
             ignore_embedder_failure: new.ignore_embedder_failure,
         })
@@ -258,7 +250,6 @@ impl Aggregate for PatchExperimentalFeatureAnalytics {
             foreign_keys: Some(false),
             disable_documents_fetch_queue: Some(false),
             legacy_search: Some(false),
-            render_route: Some(false),
             mcp_route: Some(false),
             ignore_embedder_failure: Some(false),
          })),
@@ -318,7 +309,6 @@ async fn patch_features(
             .disable_documents_fetch_queue
             .unwrap_or(old_features.disable_documents_fetch_queue),
         legacy_search: new_features.0.legacy_search.or(old_features.legacy_search),
-        render_route: new_features.0.render_route.unwrap_or(old_features.render_route),
         tasks_streaming_route: new_features
             .0
             .tasks_streaming_route
@@ -348,7 +338,6 @@ async fn patch_features(
         foreign_keys,
         disable_documents_fetch_queue,
         legacy_search,
-        render_route,
         tasks_streaming_route,
         mcp_route,
         ignore_embedder_failure,
@@ -370,7 +359,6 @@ async fn patch_features(
             foreign_keys,
             disable_documents_fetch_queue,
             legacy_search: legacy_search.unwrap_or(false),
-            render_route,
             tasks_streaming_route,
             mcp_route,
             ignore_embedder_failure,
