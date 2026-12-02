@@ -172,7 +172,17 @@ pub struct LargeVectors {
 
 impl LargeVectors {
     pub fn read_embeddings(&self, dimensions: usize) -> impl Iterator<Item = &[f32]> {
-        let chunk_bytes = dimensions * mem::size_of::<f32>();
+        let chunk_bytes =
+            dimensions.checked_mul(mem::size_of::<f32>()).expect("embedding byte size overflow");
+        if chunk_bytes > 0 {
+            debug_assert_eq!(
+                self.embeddings.len() % chunk_bytes,
+                0,
+                "LargeVectors mmap length ({}) is not a multiple of embedding byte size ({})",
+                self.embeddings.len(),
+                chunk_bytes
+            );
+        }
         self.embeddings
             .chunks_exact(chunk_bytes.max(1))
             .take(if chunk_bytes == 0 { 0 } else { usize::MAX })
@@ -193,12 +203,20 @@ pub struct LargeVector {
 }
 
 impl LargeVector {
-    pub fn read_embedding(&self, dimensions: usize) -> &[f32] {
-        self.embedding
-            .chunks_exact(dimensions * mem::size_of::<f32>())
-            .map(bytemuck::cast_slice)
-            .next()
-            .unwrap()
+    pub fn read_embedding(&self, dimensions: usize) -> Option<&[f32]> {
+        let chunk_bytes =
+            dimensions.checked_mul(mem::size_of::<f32>()).expect("embedding byte size overflow");
+        if chunk_bytes == 0 {
+            return None;
+        }
+        debug_assert_eq!(
+            self.embedding.len(),
+            chunk_bytes,
+            "LargeVector mmap length ({}) does not match expected embedding byte size ({})",
+            self.embedding.len(),
+            chunk_bytes
+        );
+        self.embedding.chunks_exact(chunk_bytes).map(bytemuck::cast_slice).next()
     }
 }
 
@@ -1293,7 +1311,7 @@ mod tests {
                 extractor_id: 0,
                 embedding: mmap_f32_slices(std::slice::from_ref(&expected)),
             };
-            assert_eq!(large_vector.read_embedding(dimensions), expected.as_slice());
+            assert_eq!(large_vector.read_embedding(dimensions), Some(expected.as_slice()));
         }
     }
 
@@ -1305,6 +1323,17 @@ mod tests {
             embeddings: mmap_f32_slices(&[vec![1.0, 2.0, 3.0]]),
         };
         assert_eq!(large_vectors.read_embeddings(0).count(), 0);
+    }
+
+    #[test]
+    fn large_vector_read_embedding_zero_dimensions_is_none() {
+        let large_vector = LargeVector {
+            docid: 1,
+            embedder_id: 0,
+            extractor_id: 0,
+            embedding: mmap_f32_slices(&[vec![1.0, 2.0, 3.0]]),
+        };
+        assert_eq!(large_vector.read_embedding(0), None);
     }
 
     #[test]
@@ -1340,7 +1369,7 @@ mod tests {
         match receiver.recv_action().expect("expected LargeVector action") {
             ReceiverAction::LargeVector(lv) => {
                 assert_eq!(lv.docid, 2);
-                assert_eq!(lv.read_embedding(dimensions), expected_single.as_slice());
+                assert_eq!(lv.read_embedding(dimensions), Some(expected_single.as_slice()));
             }
             other => panic!("expected LargeVector, got {other:?}"),
         }

@@ -60,7 +60,9 @@ pub fn write_to_db(
                     vector_stores.get(&embedder_id).expect("requested a missing embedder");
                 let mut embeddings = Embeddings::new(*dimensions);
                 for embedding in large_vectors.read_embeddings(*dimensions) {
-                    embeddings.push(embedding.to_vec()).unwrap();
+                    embeddings
+                        .push(embedding.to_vec())
+                        .expect("LargeVectors embedding dimension mismatch");
                 }
                 writer.del_items(wtxn, *dimensions, docid)?;
                 writer.add_items(wtxn, docid, &embeddings)?;
@@ -70,8 +72,9 @@ pub fn write_to_db(
             ) => {
                 let (_, _, writer, dimensions) =
                     vector_stores.get(&embedder_id).expect("requested a missing embedder");
-                let embedding = large_vector.read_embedding(*dimensions);
-                writer.add_item_in_store(wtxn, docid, extractor_id, embedding)?;
+                if let Some(embedding) = large_vector.read_embedding(*dimensions) {
+                    writer.add_item_in_store(wtxn, docid, extractor_id, embedding)?;
+                }
             }
             ReceiverAction::LargeGeoJson(LargeGeoJson { docid, geojson }) => {
                 // It cannot be a deletion because it's large. Deletions are always small
