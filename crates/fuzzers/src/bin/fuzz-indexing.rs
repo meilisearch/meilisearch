@@ -13,7 +13,7 @@ use milli::documents::mmap_from_objects;
 use milli::heed::EnvOpenOptions;
 use milli::progress::Progress;
 use milli::update::new::indexer;
-use milli::update::{IndexerConfig, MissingDocumentPolicy};
+use milli::update::{MissingDocumentPolicy, StaticIndexerConfig};
 use milli::vector::RuntimeEmbedders;
 use milli::{CreateOrOpen, Index, MustStopProcessing};
 use serde_json::Value;
@@ -67,7 +67,7 @@ fn main() {
             };
             let index =
                 Index::new(options, tempdir.path(), CreateOrOpen::create_without_shards()).unwrap();
-            let indexer_config = IndexerConfig::default();
+            let indexer_config = StaticIndexerConfig::default();
 
             std::thread::scope(|s| {
                 loop {

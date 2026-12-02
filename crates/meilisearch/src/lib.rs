@@ -36,6 +36,7 @@ use actix_web::{web, HttpRequest};
 use analytics::Analytics;
 use anyhow::bail;
 use bumpalo::Bump;
+use either::Either;
 use error::PayloadError;
 use extractors::payload::PayloadConfig;
 use http_client::policy::IpPolicy;
@@ -47,9 +48,7 @@ use meilisearch_types::milli::constants::VERSION_MAJOR;
 use meilisearch_types::milli::dynamic_search_rules::DsrFuel;
 use meilisearch_types::milli::progress::{EmbedderStats, Progress};
 use meilisearch_types::milli::update::new::indexer;
-use meilisearch_types::milli::update::{
-    default_thread_pool_and_threads, IndexerConfig, MissingDocumentPolicy,
-};
+use meilisearch_types::milli::update::{IndexerConfig, MissingDocumentPolicy, StaticIndexerConfig};
 use meilisearch_types::milli::{FilterConstraintFuel, MustStopProcessing};
 use meilisearch_types::settings::apply_settings_to_builder;
 use meilisearch_types::tasks::KindWithContent;
@@ -331,7 +330,7 @@ pub fn setup_meilisearch(
         indexer_config: Arc::new({
             let s3_snapshot_options =
                 opt.s3_snapshot_options.clone().map(|opt| opt.try_into()).transpose()?;
-            IndexerConfig { s3_snapshot_options, ..(&opt.indexer_options).try_into()? }
+            StaticIndexerConfig { s3_snapshot_options, ..(&opt.indexer_options).try_into()? }
         }),
         autobatching_enabled: true,
         max_number_of_tasks: 1_000_000,
@@ -650,18 +649,12 @@ fn import_dump(
     let backup_config;
     let base_config = index_scheduler.indexer_config();
 
-    let indexer_config = if base_config.max_threads.is_none() {
-        let (thread_pool, _) = default_thread_pool_and_threads();
-
-        let _config = IndexerConfig {
-            thread_pool,
-            s3_snapshot_options: base_config.s3_snapshot_options.clone(),
-            ..*base_config
-        };
-        backup_config = _config;
-        &backup_config
-    } else {
-        base_config
+    let indexer_config = match base_config.dump_import_static_config() {
+        Either::Left(config) => {
+            backup_config = config;
+            IndexerConfig::new(&backup_config, features)
+        }
+        Either::Right(config) => IndexerConfig::new(config, features),
     };
 
     // /!\ The tasks must be imported AFTER importing the indexes or else the scheduler might
@@ -717,7 +710,7 @@ fn import_dump(
         indexer.replace_documents(&mmap, MissingDocumentPolicy::default())?;
 
         let indexer_config = index_scheduler.indexer_config();
-        let pool = &indexer_config.thread_pool;
+        let pool = indexer_config.thread_pool();
 
         let indexer_alloc = Bump::new();
         let (document_changes, mut operation_stats, primary_key) = indexer.into_changes(
@@ -750,7 +743,7 @@ fn import_dump(
             &progress,
             index_scheduler.ip_policy(),
             &embedder_stats,
-            indexer_config.embedder_failure_modes,
+            indexer_config.embedder_failure_modes(),
         )?;
 
         wtxn.commit()?;

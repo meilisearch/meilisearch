@@ -288,11 +288,8 @@ impl IndexScheduler {
 
                 // Handle primary key update if provided
                 if let Some(ref primary_key) = primary_key {
-                    let mut builder = MilliSettings::new(
-                        &mut index_wtxn,
-                        &index,
-                        self.index_mapper.indexer_config(),
-                    );
+                    let mut builder =
+                        MilliSettings::new(&mut index_wtxn, &index, self.indexer_config());
                     builder.set_primary_key(primary_key.clone());
                     let must_stop_processing = self.scheduler.must_stop_processing.clone();
 

@@ -336,6 +336,7 @@ impl Infos {
             render_route,
             tasks_streaming_route,
             mcp_route,
+            ignore_embedder_failure,
         } = features;
 
         // We're going to override every sensible information.
@@ -400,8 +401,8 @@ impl Infos {
             ssl_tickets,
             experimental_no_edition_2024_for_settings,
             experimental_personalization: experimental_personalization_api_key.is_some(),
-            experimental_config_embedder_failure_modes: experimental_config_embedder_failure_modes
-                .is_some(),
+            experimental_config_embedder_failure_modes: ignore_embedder_failure
+                || experimental_config_embedder_failure_modes.is_some(),
         }
     }
 }

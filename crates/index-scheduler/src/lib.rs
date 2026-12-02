@@ -73,7 +73,7 @@ use meilisearch_types::heed::{
 use meilisearch_types::index_uid::UserIndex;
 use meilisearch_types::milli::dynamic_search_rules::DsrFuel;
 use meilisearch_types::milli::sharding::Shards;
-use meilisearch_types::milli::update::IndexerConfig;
+use meilisearch_types::milli::update::{IndexerConfig, StaticIndexerConfig};
 use meilisearch_types::milli::vector::json_template::JsonTemplate;
 use meilisearch_types::milli::vector::{
     Embedder, EmbedderOptions, RuntimeEmbedder, RuntimeEmbedders, RuntimeFragment,
@@ -150,7 +150,7 @@ pub struct IndexSchedulerOptions {
     /// The number of indexes that can be concurrently opened in memory.
     pub index_count: usize,
     /// Configuration used during indexing for each meilisearch index.
-    pub indexer_config: Arc<IndexerConfig>,
+    pub indexer_config: Arc<StaticIndexerConfig>,
     /// Set to `true` iff the index scheduler is allowed to automatically
     /// batch tasks together, to process multiple tasks at once.
     pub autobatching_enabled: bool,
@@ -672,8 +672,8 @@ impl IndexScheduler {
             .unwrap();
     }
 
-    pub fn indexer_config(&self) -> &IndexerConfig {
-        self.index_mapper.indexer_config()
+    pub fn indexer_config(&self) -> IndexerConfig<'_> {
+        self.index_mapper.indexer_config(self.features().runtime_features())
     }
 
     /// Return the real database size (i.e.: The size **with** the free pages)

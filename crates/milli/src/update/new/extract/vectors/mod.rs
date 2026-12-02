@@ -1345,4 +1345,8 @@ impl EmbedderFailureModes {
         }
         Self { ignore_document_template_failures, ignore_embedder_failures }
     }
+
+    pub fn ignore_all() -> Self {
+        Self { ignore_document_template_failures: true, ignore_embedder_failures: true }
+    }
 }

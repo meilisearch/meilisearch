@@ -558,8 +558,8 @@ impl IndexScheduler {
         let mut indexer = indexer::DocumentDeletion::new();
         indexer.delete_documents_by_docids(documents_to_delete);
         let document_changes = indexer.into_changes(indexer_alloc, primary_key);
-        let indexer_config = self.index_mapper.indexer_config();
-        let pool = &indexer_config.thread_pool;
+        let indexer_config = self.indexer_config();
+        let pool = indexer_config.thread_pool();
 
         indexer::index(
             index_wtxn,

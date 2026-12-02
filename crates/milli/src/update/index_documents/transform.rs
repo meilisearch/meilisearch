@@ -17,7 +17,7 @@ use super::helpers::{
     create_sorter, sorter_into_reader, EitherObkvMerge, ObkvsKeepLastAdditionMergeDeletions,
     ObkvsMergeAdditionsAndDeletions,
 };
-use super::{create_writer, IndexDocumentsMethod, IndexerConfig, KeepFirst};
+use super::{create_writer, IndexDocumentsMethod, KeepFirst};
 use crate::attribute_patterns::PatternMatch;
 use crate::documents::{DocumentsBatchIndex, EnrichedDocument, EnrichedDocumentsBatchReader};
 use crate::error::{Error, InternalError, UserError};
@@ -27,9 +27,8 @@ use crate::update::del_add::{
     into_del_add_obkv, into_del_add_obkv_conditional_operation, DelAdd, DelAddOperation,
     KvReaderDelAdd,
 };
-use crate::update::index_documents::GrenadParameters;
 use crate::update::settings::{InnerIndexSettings, InnerIndexSettingsDiff};
-use crate::update::{AvailableIds, UpdateIndexingStep};
+use crate::update::{AvailableIds, IndexerConfig, UpdateIndexingStep};
 use crate::vector::parsed_vectors::{ExplicitVectors, VectorOrArrayOfVectors};
 use crate::vector::settings::{RemoveFragments, WriteBackToDocuments};
 use crate::vector::VectorStore;
@@ -56,7 +55,7 @@ pub struct Transform<'a, 'i> {
     pub index: &'i Index,
     fields_ids_map: FieldIdMapWithMetadata,
 
-    indexer_settings: &'a IndexerConfig,
+    indexer_config: IndexerConfig<'a>,
     embedder_ip_policy: &'a http_client::policy::IpPolicy,
     pub index_documents_method: IndexDocumentsMethod,
     available_documents_ids: AvailableIds,
@@ -109,7 +108,7 @@ impl<'a, 'i> Transform<'a, 'i> {
     pub fn new(
         wtxn: &mut heed::RwTxn<'_>,
         index: &'i Index,
-        indexer_settings: &'a IndexerConfig,
+        indexer_config: IndexerConfig<'a>,
         index_documents_method: IndexDocumentsMethod,
         embedder_ip_policy: &'a http_client::policy::IpPolicy,
         _autogenerate_docids: bool,
@@ -123,14 +122,16 @@ impl<'a, 'i> Transform<'a, 'i> {
             UpdateDocuments => Either::Right(ObkvsMergeAdditionsAndDeletions),
         };
 
+        let grenad_parameters = indexer_config.grenad_parameters();
+
         // We initialize the sorter with the user indexing settings.
         let original_sorter = create_sorter(
             grenad::SortAlgorithm::Stable,
             merge_function,
-            indexer_settings.chunk_compression_type,
-            indexer_settings.chunk_compression_level,
-            indexer_settings.max_nb_chunks,
-            indexer_settings.max_memory.map(|mem| mem / 2),
+            grenad_parameters.chunk_compression_type,
+            grenad_parameters.chunk_compression_level,
+            grenad_parameters.max_nb_chunks,
+            grenad_parameters.max_memory.map(|mem| mem / 2),
             true,
         );
 
@@ -138,10 +139,10 @@ impl<'a, 'i> Transform<'a, 'i> {
         let flattened_sorter = create_sorter(
             grenad::SortAlgorithm::Stable,
             merge_function,
-            indexer_settings.chunk_compression_type,
-            indexer_settings.chunk_compression_level,
-            indexer_settings.max_nb_chunks,
-            indexer_settings.max_memory.map(|mem| mem / 2),
+            grenad_parameters.chunk_compression_type,
+            grenad_parameters.chunk_compression_level,
+            grenad_parameters.max_nb_chunks,
+            grenad_parameters.max_memory.map(|mem| mem / 2),
             true,
         );
         let documents_ids = index.documents_ids(wtxn)?;
@@ -152,7 +153,7 @@ impl<'a, 'i> Transform<'a, 'i> {
         Ok(Transform {
             index,
             fields_ids_map,
-            indexer_settings,
+            indexer_config,
             available_documents_ids: AvailableIds::new(&documents_ids),
             original_sorter,
             flattened_sorter,
@@ -201,7 +202,7 @@ impl<'a, 'i> Transform<'a, 'i> {
             // drop_and_reuse is called instead of .clear() to communicate to the compiler that field_buffer
             // does not keep references from the cursor between loop iterations
             let mut field_buffer_cache = drop_and_reuse(field_buffer);
-            if self.indexer_settings.log_every_n.is_some_and(|len| documents_count % len == 0) {
+            if self.indexer_config.log_every_n().is_some_and(|len| documents_count % len == 0) {
                 progress_callback(UpdateIndexingStep::RemapDocumentAddition {
                     documents_seen: documents_count,
                 });
@@ -519,8 +520,8 @@ impl<'a, 'i> Transform<'a, 'i> {
 
         // We create a final writer to write the new documents in order from the sorter.
         let mut writer = create_writer(
-            self.indexer_settings.chunk_compression_type,
-            self.indexer_settings.chunk_compression_level,
+            self.indexer_config.grenad_parameters().chunk_compression_type,
+            self.indexer_config.grenad_parameters().chunk_compression_level,
             tempfile::tempfile()?,
         );
 
@@ -600,8 +601,8 @@ impl<'a, 'i> Transform<'a, 'i> {
 
         // We create a final writer to write the new documents in order from the sorter.
         let mut writer = create_writer(
-            self.indexer_settings.chunk_compression_type,
-            self.indexer_settings.chunk_compression_level,
+            self.indexer_config.grenad_parameters().chunk_compression_type,
+            self.indexer_config.grenad_parameters().chunk_compression_level,
             tempfile::tempfile()?,
         );
 
@@ -827,13 +828,14 @@ impl<'a, 'i> Transform<'a, 'i> {
         // We initialize the sorter with the user indexing settings.
         let mut original_sorter =
             if settings_diff.reindex_vectors() || settings_diff.reindex_geojson() {
+                let grenad_parameters = self.indexer_config.grenad_parameters();
                 Some(create_sorter(
                     grenad::SortAlgorithm::Stable,
                     KeepFirst,
-                    self.indexer_settings.chunk_compression_type,
-                    self.indexer_settings.chunk_compression_level,
-                    self.indexer_settings.max_nb_chunks,
-                    self.indexer_settings.max_memory.map(|mem| mem / 2),
+                    grenad_parameters.chunk_compression_type,
+                    grenad_parameters.chunk_compression_level,
+                    grenad_parameters.max_nb_chunks,
+                    grenad_parameters.max_memory.map(|mem| mem / 2),
                     true,
                 ))
             } else {
@@ -867,13 +869,14 @@ impl<'a, 'i> Transform<'a, 'i> {
         // We initialize the sorter with the user indexing settings.
         let mut flattened_sorter =
             if settings_diff.reindex_searchable() || settings_diff.reindex_facets() {
+                let grenad_parameters = self.indexer_config.grenad_parameters();
                 Some(create_sorter(
                     grenad::SortAlgorithm::Stable,
                     KeepFirst,
-                    self.indexer_settings.chunk_compression_type,
-                    self.indexer_settings.chunk_compression_level,
-                    self.indexer_settings.max_nb_chunks,
-                    self.indexer_settings.max_memory.map(|mem| mem / 2),
+                    grenad_parameters.chunk_compression_type,
+                    grenad_parameters.chunk_compression_level,
+                    grenad_parameters.max_nb_chunks,
+                    grenad_parameters.max_memory.map(|mem| mem / 2),
                     true,
                 ))
             } else {
@@ -983,12 +986,7 @@ impl<'a, 'i> Transform<'a, 'i> {
             }
         }
 
-        let grenad_params = GrenadParameters {
-            chunk_compression_type: self.indexer_settings.chunk_compression_type,
-            chunk_compression_level: self.indexer_settings.chunk_compression_level,
-            max_memory: self.indexer_settings.max_memory,
-            max_nb_chunks: self.indexer_settings.max_nb_chunks, // default value, may be chosen.
-        };
+        let grenad_params = self.indexer_config.grenad_parameters();
 
         // Once we have written all the documents, we merge everything into a Reader.
         let flattened_documents = match flattened_sorter {

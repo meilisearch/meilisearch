@@ -153,8 +153,8 @@ impl IndexScheduler {
                     }
                 }
 
-                let indexer_config = self.index_mapper.indexer_config();
-                let pool = &indexer_config.thread_pool;
+                let indexer_config = self.indexer_config();
+                let pool = indexer_config.thread_pool();
 
                 progress.update_progress(DocumentOperationProgress::ComputingDocumentChanges);
                 let (document_changes, operation_stats, primary_key) = indexer
@@ -227,7 +227,7 @@ impl IndexScheduler {
                             progress,
                             self.ip_policy(),
                             &embedder_stats,
-                            indexer_config.embedder_failure_modes,
+                            indexer_config.embedder_failure_modes(),
                         )
                         .map_err(|e| Error::from_milli(e, Some(index_uid.clone())))?,
                     );
@@ -321,8 +321,8 @@ impl IndexScheduler {
 
                 let mut congestion = None;
                 if task.error.is_none() {
-                    let indexer_config = self.index_mapper.indexer_config();
-                    let pool = &indexer_config.thread_pool;
+                    let indexer_config = self.indexer_config();
+                    let pool = indexer_config.thread_pool();
 
                     let candidates_count = candidates.len();
                     progress.update_progress(DocumentEditionProgress::ComputingDocumentChanges);
@@ -356,7 +356,7 @@ impl IndexScheduler {
                             progress,
                             self.ip_policy(),
                             &embedder_stats,
-                            indexer_config.embedder_failure_modes,
+                            indexer_config.embedder_failure_modes(),
                         )
                         .map_err(|err| Error::from_milli(err, Some(index_uid.clone())))?,
                     );
@@ -482,8 +482,8 @@ impl IndexScheduler {
 
                 let mut congestion = None;
                 if !tasks.iter().all(|res| res.error.is_some()) {
-                    let indexer_config = self.index_mapper.indexer_config();
-                    let pool = &indexer_config.thread_pool;
+                    let indexer_config = self.indexer_config();
+                    let pool = indexer_config.thread_pool();
 
                     progress.update_progress(DocumentDeletionProgress::DeleteDocuments);
                     let mut indexer = indexer::DocumentDeletion::new();
@@ -512,7 +512,7 @@ impl IndexScheduler {
                             progress,
                             self.ip_policy(),
                             &embedder_stats,
-                            indexer_config.embedder_failure_modes,
+                            indexer_config.embedder_failure_modes(),
                         )
                         .map_err(|err| Error::from_milli(err, Some(index_uid.clone())))?,
                     );
@@ -531,7 +531,7 @@ impl IndexScheduler {
             }
             IndexOperation::Settings { index_uid, settings, mut tasks } => {
                 progress.update_progress(SettingsProgress::RetrievingAndMergingTheSettings);
-                let indexer_config = self.index_mapper.indexer_config();
+                let indexer_config = self.indexer_config();
                 let mut builder = milli::update::Settings::new(index_wtxn, index, indexer_config);
 
                 for (task, (_, settings)) in tasks.iter_mut().zip(settings) {
@@ -596,7 +596,7 @@ impl IndexScheduler {
         use milli::dynamic_search_rules::fields as dsr_fields;
 
         progress.update_progress(SettingsProgress::RetrievingAndMergingTheSettings);
-        let indexer_config = self.index_mapper.indexer_config();
+        let indexer_config = self.indexer_config();
         let mut builder = milli::update::Settings::new(index_wtxn, index, indexer_config);
 
         let checked_settings = Settings {
@@ -776,8 +776,8 @@ impl IndexScheduler {
             }
         }
 
-        let indexer_config = self.index_mapper.indexer_config();
-        let pool = &indexer_config.thread_pool;
+        let indexer_config = self.indexer_config();
+        let pool = indexer_config.thread_pool();
 
         progress.update_progress(DocumentOperationProgress::ComputingDocumentChanges);
 
@@ -823,7 +823,7 @@ impl IndexScheduler {
                     progress,
                     self.ip_policy(),
                     &embedder_stats,
-                    indexer_config.embedder_failure_modes,
+                    indexer_config.embedder_failure_modes(),
                 )
                 .map_err(from_milli)?,
             );
