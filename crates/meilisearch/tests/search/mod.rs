@@ -2160,6 +2160,130 @@ async fn change_facet_casing() {
 }
 
 #[actix_rt::test]
+async fn test_removing_exact_typos_terms() {
+    let documents = json!([
+      {"id":1,"sku":"2440","title":"alpha"},
+      {"id":2,"sku":"abc","title":"beta 2440"},
+      {"id":3,"sku":"777","title":"gamma"}]);
+
+    let server = Server::new_shared();
+    let index = server.unique_index();
+
+    let (task, code) = index.add_documents(documents, None).await;
+    assert_eq!(code, 202, "{task}");
+    server.wait_task(task.uid()).await.succeeded();
+
+    let (response, code) = index
+        .update_settings(json!({"searchableAttributes":["sku","title"],"typoTolerance":{"disableOnAttributes":["sku"]}}))
+        .await;
+    assert_eq!(code, 202, "{response}");
+    server.wait_task(response.uid()).await.succeeded();
+
+    index
+        .search(json!({"q": "2440","attributesToRetrieve":["id", "sku"]}), |response, code| {
+            assert_eq!(code, 200, "{response}");
+            snapshot!(json_string!(response["hits"]), @r###"
+            [
+              {
+                "id": 1,
+                "sku": "2440"
+              },
+              {
+                "id": 2,
+                "sku": "abc"
+              }
+            ]
+            "###);
+        })
+        .await;
+
+    let (response, code) = index
+        .update_settings(json!({
+            "typoTolerance": {
+                "disableOnNumbers": true
+            }
+        }))
+        .await;
+    assert_eq!(code, 202, "{response}");
+    server.wait_task(response.uid()).await.succeeded();
+
+    index
+        .search(json!({"q": "2440","attributesToRetrieve":["id", "sku"]}), |response, code| {
+            assert_eq!(code, 200, "{response}");
+            snapshot!(json_string!(response["hits"]), @r###"
+            [
+              {
+                "id": 1,
+                "sku": "2440"
+              },
+              {
+                "id": 2,
+                "sku": "abc"
+              }
+            ]
+            "###);
+        })
+        .await;
+
+    index
+        .search(json!({"q": "2440", "attributesToSearchOn": ["sku"],"attributesToRetrieve":["id", "sku"]}), |response, code| {
+            assert_eq!(code, 200, "{response}");
+            snapshot!(json_string!(response["hits"]), @r###"
+            [
+              {
+                "id": 1,
+                "sku": "2440"
+              }
+            ]
+            "###);
+        })
+        .await;
+
+    let (response, code) = index
+        .update_settings(json!({
+            "typoTolerance": {
+                "enabled": true,
+                "disableOnNumbers": false
+            }
+        }))
+        .await;
+    assert_eq!(code, 202, "{response}");
+    server.wait_task(response.uid()).await.succeeded();
+
+    index
+        .search(json!({"q": "2440","attributesToRetrieve":["id", "sku"]}), |response, code| {
+            assert_eq!(code, 200, "{response}");
+            snapshot!(json_string!(response["hits"]), @r###"
+            [
+              {
+                "id": 1,
+                "sku": "2440"
+              },
+              {
+                "id": 2,
+                "sku": "abc"
+              }
+            ]
+            "###);
+        })
+        .await;
+
+    index
+        .search(json!({"q": "2440","attributesToRetrieve":["id", "sku"], "attributesToSearchOn": ["sku"]}), |response, code| {
+            assert_eq!(code, 200, "{response}");
+            snapshot!(json_string!(response["hits"]), @r###"
+            [
+              {
+                "id": 1,
+                "sku": "2440"
+              }
+            ]
+            "###);
+        })
+        .await;
+}
+
+#[actix_rt::test]
 async fn test_exact_typos_terms() {
     let documents = json!([
         {
