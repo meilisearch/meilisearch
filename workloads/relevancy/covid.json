@@ -38,7 +38,7 @@
   ],
   "queryTemplate": {
     "querySetAsset": "queryset.json",
-    "rankingScoreThreshold": 0.8,
+    "rankingScoreThreshold": 0.4,
     "template": {
       "q": "{{q}}"
     },
