@@ -806,9 +806,7 @@ pub async fn documents_by_query_post(
     // Progress is not used, we use the quiet progress to avoid logging any steps.
     let progress = Progress::quiet();
 
-    let use_queue = index_scheduler.features().queue_documents_fetch();
-    let permit =
-        if use_queue { Some(search_queue.try_get_search_permit(&progress).await?) } else { None };
+    let permit = search_queue.try_get_search_permit(&progress).await?;
 
     let body = body.into_inner();
     debug!(parameters = ?body, "Get documents POST");
@@ -841,9 +839,7 @@ pub async fn documents_by_query_post(
     let ret =
         documents_by_query(index_scheduler, index_uid, body, is_proxy, &progress, auth_filter)
             .await;
-    if let Some(permit) = permit {
-        permit.drop().await;
-    }
+    permit.drop().await;
     ret
 }
 
@@ -916,9 +912,7 @@ pub async fn get_documents(
     // Progress is not used, we use the quiet progress to avoid logging any steps.
     let progress = Progress::quiet();
 
-    let use_queue = index_scheduler.features().queue_documents_fetch();
-    let permit =
-        if use_queue { Some(search_queue.try_get_search_permit(&progress).await?) } else { None };
+    let permit = search_queue.try_get_search_permit(&progress).await?;
 
     let BrowseQueryGet { limit, offset, fields, retrieve_vectors, filter, ids, sort, use_network } =
         params.into_inner();
@@ -964,9 +958,7 @@ pub async fn get_documents(
     let ret =
         documents_by_query(index_scheduler, index_uid, query, false, &progress, auth_filter).await;
 
-    if let Some(permit) = permit {
-        permit.drop().await;
-    }
+    permit.drop().await;
 
     ret
 }

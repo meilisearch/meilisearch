@@ -61,9 +61,10 @@ fn check_filter_experimental_features(
             .with_custom_error_code(Code::FeatureNotEnabled));
         }
 
-        // If a vector filter is used while the multi modal feature is not enabled, errors out
-        if let Some((token, error)) =
-            filter.use_vector_filter().zip(features.check_multimodal("using a vector filter").err())
+        // If a fragment filter is used while the multi modal feature is not enabled, errors out
+        if let Some((token, error)) = filter
+            .use_fragment_filter()
+            .zip(features.check_multimodal("using a vector filter on fragments").err())
         {
             return Err(Error::Milli {
                 error: token.to_external_error(error).into(),

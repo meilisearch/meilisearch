@@ -2493,8 +2493,7 @@ async fn embedder_failure_filtering() {
 
     let server = Server::new().await;
 
-    let (_response, code) =
-        server.set_features(json!({"multimodal": true, "ignoreEmbedderFailure": true})).await;
+    let (_response, code) = server.set_features(json!({"ignoreEmbedderFailure": true})).await;
     snapshot!(code, @"200 OK");
 
     let index = server.index("doggo");

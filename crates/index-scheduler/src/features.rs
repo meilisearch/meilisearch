@@ -52,10 +52,6 @@ impl RoFeatures {
         self.runtime.legacy_search.unwrap_or(false)
     }
 
-    pub fn queue_documents_fetch(&self) -> bool {
-        !self.runtime.disable_documents_fetch_queue
-    }
-
     pub fn check_metrics(&self) -> Result<()> {
         if self.runtime.metrics {
             Ok(())
@@ -233,19 +229,6 @@ impl RoFeatures {
                 disabled_action,
                 feature: "foreign_keys",
                 issue_link: "https://github.com/orgs/meilisearch/discussions/873",
-            }
-            .into())
-        }
-    }
-
-    pub fn check_render_route(&self, disabled_action: &'static str) -> Result<()> {
-        if self.runtime.render_route {
-            Ok(())
-        } else {
-            Err(FeatureNotEnabledError {
-                disabled_action,
-                feature: "render_route",
-                issue_link: "https://github.com/orgs/meilisearch/discussions/888",
             }
             .into())
         }
