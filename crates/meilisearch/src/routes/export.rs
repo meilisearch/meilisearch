@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::convert::Infallible;
+use std::fmt;
 use std::str::FromStr as _;
 
 use actix_web::web::{self, Data};
@@ -98,7 +99,6 @@ async fn export(
 
 /// Request body for exporting data to a remote Meilisearch instance
 #[routes::request]
-#[derive(Debug)]
 pub struct Export {
     /// URL of the destination Meilisearch instance
     #[request(required, error = DeserrJsonError<InvalidExportUrl>, example = json!("https://ms-1234.heaven.meilisearch.com"))]
@@ -112,6 +112,25 @@ pub struct Export {
     /// Index patterns to export with their settings
     #[request(default, example = json!({ "*": { "filter": null } }), schema_type = Option<BTreeMap<String, ExportIndexSettings>>)]
     pub indexes: Option<BTreeMap<IndexUidPattern, ExportIndexSettings>>,
+}
+
+impl fmt::Debug for Export {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Export { url, api_key, payload_size, indexes } = self;
+
+        let redacted_api_key = api_key.as_ref().map(|api_key| {
+            let mut api_key = api_key.to_owned();
+            meilisearch_types::settings::hide_secret(&mut api_key, 0);
+            api_key
+        });
+
+        f.debug_struct("Export")
+            .field("url", &url)
+            .field("api_key", &redacted_api_key)
+            .field("payload_size", &payload_size)
+            .field("indexes", &indexes)
+            .finish()
+    }
 }
 
 /// A wrapper around the `Byte` type that implements `Deserr`.
