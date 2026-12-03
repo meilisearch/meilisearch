@@ -429,7 +429,7 @@ where
                 let deleted = BTreeSet::new();
                 let mut prefix_stream = prefixes_fst.into_stream();
                 while let Some(prefix) = prefix_stream.next() {
-                    let Ok(prefix) = std::str::from_utf8(prefix) else { continue };
+                    let Ok(_) = std::str::from_utf8(prefix) else { continue };
                     let Some(prefix) = MiniString::new(prefix) else { continue };
                     modified.insert(prefix);
                 }

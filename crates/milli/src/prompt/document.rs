@@ -4,6 +4,7 @@ use std::fmt::{self, Debug};
 
 use bumpalo::Bump;
 use bumparaw_collections::{RawMap, RawVec, Value};
+use bytemuck::TransparentWrapper;
 use liquid::model::{
     ArrayView, DisplayCow, KString, KStringCow, ObjectRender, ObjectSource, ScalarCow, State,
     Value as LiquidValue,
@@ -261,26 +262,24 @@ impl<'doc> ParseableValue<'doc> {
 }
 
 // transparent newtype for implementing ValueView
-#[derive(Debug)]
+#[derive(Debug, TransparentWrapper)]
 #[repr(transparent)]
 struct ParseableMap<'doc>(RawMap<'doc, FxBuildHasher>);
 
 // transparent newtype for implementing ValueView
-#[derive(Debug)]
+#[derive(Debug, TransparentWrapper)]
 #[repr(transparent)]
 struct ParseableArray<'doc>(RawVec<'doc>);
 
 impl<'doc> ParseableMap<'doc> {
     pub fn as_parseable<'a>(map: &'a RawMap<'doc, FxBuildHasher>) -> &'a ParseableMap<'doc> {
-        // SAFETY: repr(transparent)
-        unsafe { &*(map as *const RawMap<FxBuildHasher> as *const Self) }
+        Self::wrap_ref(map)
     }
 }
 
 impl<'doc> ParseableArray<'doc> {
     pub fn as_parseable<'a>(array: &'a RawVec<'doc>) -> &'a ParseableArray<'doc> {
-        // SAFETY: repr(transparent)
-        unsafe { &*(array as *const RawVec as *const Self) }
+        Self::wrap_ref(array)
     }
 }
 

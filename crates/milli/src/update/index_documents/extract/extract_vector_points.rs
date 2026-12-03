@@ -1010,8 +1010,8 @@ pub fn extract_embeddings_from_prompts<R: io::Read + io::Seek>(
 
     while let Some((key, value)) = cursor.move_on_next()? {
         let docid = key.try_into().map(DocumentId::from_be_bytes).unwrap();
-        // SAFETY: precondition, the grenad value was saved from a string
-        let prompt = unsafe { std::str::from_utf8_unchecked(value) };
+        // The grenad value was saved from a string, so this is just a sanity check
+        let prompt = str::from_utf8(value)?;
         if current_chunk.len() == current_chunk.capacity() {
             chunks.push(std::mem::replace(
                 &mut current_chunk,
