@@ -54,7 +54,6 @@ pub struct RuntimeTogglableFeatures {
     pub chat_completions: bool,
     pub multimodal: bool,
     pub foreign_keys: bool,
-    pub disable_documents_fetch_queue: bool,
     pub legacy_search: Option<bool>,
     pub mcp_route: bool,
     pub ignore_embedder_failure: bool,

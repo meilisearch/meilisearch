@@ -31,7 +31,6 @@ async fn experimental_features() {
       "chatCompletions": false,
       "multimodal": false,
       "foreignKeys": false,
-      "disableDocumentsFetchQueue": false,
       "legacySearch": false,
       "mcpRoute": false,
       "ignoreEmbedderFailure": false
@@ -56,7 +55,6 @@ async fn experimental_features() {
       "chatCompletions": false,
       "multimodal": false,
       "foreignKeys": false,
-      "disableDocumentsFetchQueue": false,
       "legacySearch": false,
       "mcpRoute": false,
       "ignoreEmbedderFailure": false
@@ -81,7 +79,6 @@ async fn experimental_features() {
       "chatCompletions": false,
       "multimodal": false,
       "foreignKeys": false,
-      "disableDocumentsFetchQueue": false,
       "legacySearch": false,
       "mcpRoute": false,
       "ignoreEmbedderFailure": false
@@ -107,7 +104,6 @@ async fn experimental_features() {
       "chatCompletions": false,
       "multimodal": false,
       "foreignKeys": false,
-      "disableDocumentsFetchQueue": false,
       "legacySearch": false,
       "mcpRoute": false,
       "ignoreEmbedderFailure": false
@@ -133,7 +129,6 @@ async fn experimental_features() {
       "chatCompletions": false,
       "multimodal": false,
       "foreignKeys": false,
-      "disableDocumentsFetchQueue": false,
       "legacySearch": false,
       "mcpRoute": false,
       "ignoreEmbedderFailure": false
@@ -166,7 +161,6 @@ async fn experimental_feature_metrics() {
       "chatCompletions": false,
       "multimodal": false,
       "foreignKeys": false,
-      "disableDocumentsFetchQueue": false,
       "legacySearch": false,
       "mcpRoute": false,
       "ignoreEmbedderFailure": false
@@ -216,7 +210,7 @@ async fn errors() {
     meili_snap::snapshot!(code, @"400 Bad Request");
     meili_snap::snapshot!(meili_snap::json_string!(response), @r###"
     {
-      "message": "Unknown field `NotAFeature`: expected one of `metrics`, `logsRoute`, `tasksStreamingRoute`, `editDocumentsByFunction`, `containsFilter`, `dynamicSearchRules`, `network`, `getTaskDocumentsRoute`, `taskQueueCompactionRoute`, `compositeEmbedders`, `chatCompletions`, `multimodal`, `foreignKeys`, `disableDocumentsFetchQueue`, `legacySearch`, `mcpRoute`, `ignoreEmbedderFailure`",
+      "message": "Unknown field `NotAFeature`: expected one of `metrics`, `logsRoute`, `tasksStreamingRoute`, `editDocumentsByFunction`, `containsFilter`, `dynamicSearchRules`, `network`, `getTaskDocumentsRoute`, `taskQueueCompactionRoute`, `compositeEmbedders`, `chatCompletions`, `multimodal`, `foreignKeys`, `legacySearch`, `mcpRoute`, `ignoreEmbedderFailure`",
       "code": "bad_request",
       "type": "invalid_request",
       "link": "https://docs.meilisearch.com/errors#bad_request"
