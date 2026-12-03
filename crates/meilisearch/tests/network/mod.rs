@@ -603,7 +603,7 @@ async fn get_and_set_network() {
         },
         "thy": {
           "url": "http://localhost:7701",
-          "searchApiKey": "foo",
+          "searchApiKey": "XXX...",
           "writeApiKey": null,
           "status": "available"
         }
