@@ -135,7 +135,7 @@ enum Command {
     /// Uses the hair dryer the dedicate pages hot in cache
     ///
     /// To make the index faster we must make sure it is hot in the DB cache that's the cure of
-    /// memory-mapping but also it's strengh. This command is designed to make a spcific part of
+    /// memory-mapping but also it's strength. This command is designed to make a specific part of
     /// the index hot in cache.
     HairDryer {
         #[arg(long, value_delimiter = ',')]
