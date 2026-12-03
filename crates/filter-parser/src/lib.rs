@@ -381,6 +381,25 @@ impl FilterCondition {
         }
     }
 
+    pub fn use_fragment_filter(&self) -> Option<&Token> {
+        match self {
+            FilterCondition::Condition { .. } => None,
+            FilterCondition::Not(this) => this.use_fragment_filter(),
+            FilterCondition::Or(seq) | FilterCondition::And(seq) => {
+                seq.iter().find_map(|filter| filter.use_fragment_filter())
+            }
+            FilterCondition::GeoLowerThan { .. }
+            | FilterCondition::GeoBoundingBox { .. }
+            | FilterCondition::GeoPolygon { .. }
+            | FilterCondition::In { .. } => None,
+            FilterCondition::VectorExists { fid, filter, .. } => match &filter {
+                VectorFilter::Fragment(_) => Some(fid),
+                _ => None,
+            },
+            FilterCondition::Foreign { fid: _, op } => op.use_fragment_filter(),
+        }
+    }
+
     pub fn use_field(&self, field: &str) -> Option<&Token> {
         match self {
             FilterCondition::Condition { fid, .. } | FilterCondition::In { fid, .. } => {

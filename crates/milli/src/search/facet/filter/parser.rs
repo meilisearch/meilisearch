@@ -123,6 +123,10 @@ impl Filter {
         self.condition.use_vector_filter()
     }
 
+    pub fn use_fragment_filter(&self) -> Option<&Token> {
+        self.condition.use_fragment_filter()
+    }
+
     pub fn use_shard_filter(&self) -> Option<&Token> {
         self.condition.use_field(SHARD_FIELD)
     }

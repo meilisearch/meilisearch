@@ -1123,13 +1123,13 @@ async fn vector_filter_feature_gate() {
 
     let (value, _code) = index
         .search_post(json!({
-            "filter": "_vectors EXISTS",
+            "filter": "_vectors.rest.fragments.basic EXISTS",
             "attributesToRetrieve": ["name"]
         }))
         .await;
     snapshot!(value, @r###"
     {
-      "message": "using a vector filter requires enabling the `multimodal` experimental feature. See https://github.com/orgs/meilisearch/discussions/846\n1-8 `_vectors EXISTS`",
+      "message": "using a vector filter on fragments requires enabling the `multimodal` experimental feature. See https://github.com/orgs/meilisearch/discussions/846\n1-8 `_vectors.rest.fragments.basic EXISTS`",
       "code": "feature_not_enabled",
       "type": "invalid_request",
       "link": "https://docs.meilisearch.com/errors#feature_not_enabled"
