@@ -38,7 +38,7 @@ pub async fn patch_network(
         return Err(MeilisearchHttpError::UnexpectedNetworkPreviousRemotes.into());
     }
 
-    let merged_network = merge_networks(old_network.clone(), new_network)?;
+    let mut merged_network = merge_networks(old_network.clone(), new_network)?;
     let wtxn = index_scheduler.env.write_txn()?;
     index_scheduler.put_network(wtxn, merged_network.clone())?;
 
@@ -49,6 +49,8 @@ pub async fn patch_network(
         },
         &req,
     );
+
+    merged_network.hide_secrets();
 
     Ok(HttpResponse::Ok().json(merged_network))
 }
