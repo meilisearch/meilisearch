@@ -65,29 +65,29 @@
       "expectedResponse": {
         "remotes": {
           "prod1": {
-            "searchApiKey": "XXX...",
+            "searchApiKey": "foo1",
             "url": "http://localhost:7701",
-            "writeApiKey": "XXX..."
+            "writeApiKey": "bar1"
           },
           "prod2": {
-            "searchApiKey": "XXX...",
+            "searchApiKey": "foo2",
             "url": "http://localhost:7702",
-            "writeApiKey": "XXX..."
+            "writeApiKey": "bar2"
           },
           "prod3": {
-            "searchApiKey": "XXX...",
+            "searchApiKey": "foo3",
             "url": "http://localhost:7703",
-            "writeApiKey": "XXX..."
+            "writeApiKey": "bar3"
           },
           "prod4": {
-            "searchApiKey": "XXX...",
+            "searchApiKey": "foo4",
             "url": "http://localhost:7704",
-            "writeApiKey": "XXX..."
+            "writeApiKey": "bar4"
           },
           "prod5": {
-            "searchApiKey": "XXX...",
+            "searchApiKey": "foo5",
             "url": "http://localhost:7705",
-            "writeApiKey": "XXX..."
+            "writeApiKey": "bar5"
           }
         },
         "self": "prod1",

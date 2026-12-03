@@ -636,7 +636,7 @@ async fn get_and_set_network() {
         },
         "thy": {
           "url": "http://localhost:7701",
-          "searchApiKey": "bar",
+          "searchApiKey": "XXX...",
           "writeApiKey": null,
           "status": "available"
         }
@@ -670,13 +670,13 @@ async fn get_and_set_network() {
         },
         "them": {
           "url": "http://localhost:7702",
-          "searchApiKey": "baz",
+          "searchApiKey": "XXX...",
           "writeApiKey": null,
           "status": "available"
         },
         "thy": {
           "url": "http://localhost:7701",
-          "searchApiKey": "bar",
+          "searchApiKey": "XXX...",
           "writeApiKey": null,
           "status": "available"
         }
@@ -701,13 +701,13 @@ async fn get_and_set_network() {
       "remotes": {
         "them": {
           "url": "http://localhost:7702",
-          "searchApiKey": "baz",
+          "searchApiKey": "XXX...",
           "writeApiKey": null,
           "status": "available"
         },
         "thy": {
           "url": "http://localhost:7701",
-          "searchApiKey": "bar",
+          "searchApiKey": "XXX...",
           "writeApiKey": null,
           "status": "available"
         }
@@ -728,13 +728,13 @@ async fn get_and_set_network() {
       "remotes": {
         "them": {
           "url": "http://localhost:7702",
-          "searchApiKey": "baz",
+          "searchApiKey": "XXX...",
           "writeApiKey": null,
           "status": "available"
         },
         "thy": {
           "url": "http://localhost:7701",
-          "searchApiKey": "bar",
+          "searchApiKey": "XXX...",
           "writeApiKey": null,
           "status": "available"
         }
@@ -755,13 +755,13 @@ async fn get_and_set_network() {
       "remotes": {
         "them": {
           "url": "http://localhost:7702",
-          "searchApiKey": "baz",
+          "searchApiKey": "XXX...",
           "writeApiKey": null,
           "status": "available"
         },
         "thy": {
           "url": "http://localhost:7701",
-          "searchApiKey": "bar",
+          "searchApiKey": "XXX...",
           "writeApiKey": null,
           "status": "available"
         }
@@ -782,13 +782,13 @@ async fn get_and_set_network() {
       "remotes": {
         "them": {
           "url": "http://localhost:7702",
-          "searchApiKey": "baz",
+          "searchApiKey": "XXX...",
           "writeApiKey": null,
           "status": "available"
         },
         "thy": {
           "url": "http://localhost:7701",
-          "searchApiKey": "bar",
+          "searchApiKey": "XXX...",
           "writeApiKey": null,
           "status": "available"
         }
@@ -809,13 +809,13 @@ async fn get_and_set_network() {
       "remotes": {
         "them": {
           "url": "http://localhost:7702",
-          "searchApiKey": "baz",
+          "searchApiKey": "XXX...",
           "writeApiKey": null,
           "status": "available"
         },
         "thy": {
           "url": "http://localhost:7701",
-          "searchApiKey": "bar",
+          "searchApiKey": "XXX...",
           "writeApiKey": null,
           "status": "available"
         }
