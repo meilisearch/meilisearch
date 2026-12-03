@@ -28,7 +28,7 @@ impl Network {
     pub fn hide_secrets(&mut self) {
         let Network { local: _, remotes, shards: _, leader: _, version: _ } = self;
 
-        for (_, remote) in remotes {
+        for remote in remotes.values_mut() {
             remote.hide_secrets();
         }
     }
