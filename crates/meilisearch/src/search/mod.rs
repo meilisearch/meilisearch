@@ -1789,7 +1789,7 @@ pub fn prepare_search<'t>(
         let page = query.page.unwrap_or(1);
 
         // page 0 gives a limit of 0 forcing Meilisearch to return no document.
-        page.checked_sub(1).map_or((0, 0), |p| (limit * p, limit))
+        page.checked_sub(1).map_or((0, 0), |p| (limit.saturating_mul(p), limit))
     } else {
         (query.offset, query.limit)
     };
