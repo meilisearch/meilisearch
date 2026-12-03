@@ -24,6 +24,16 @@ pub struct Network {
     pub version: Uuid,
 }
 
+impl Network {
+    pub fn hide_secrets(&mut self) {
+        let Network { local: _, remotes, shards: _, leader: _, version: _ } = self;
+
+        for (_, remote) in remotes {
+            remote.hide_secrets();
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Remote {
@@ -34,6 +44,20 @@ pub struct Remote {
     pub write_api_key: Option<String>,
     #[serde(skip_deserializing)]
     pub status: route::Status,
+}
+
+impl Remote {
+    pub fn hide_secrets(&mut self) {
+        let Remote { url: _, search_api_key, write_api_key, status: _ } = self;
+
+        if let Some(search_api_key) = search_api_key.as_mut() {
+            crate::settings::hide_secret(search_api_key, 0);
+        }
+
+        if let Some(write_api_key) = write_api_key.as_mut() {
+            crate::settings::hide_secret(write_api_key, 0);
+        }
+    }
 }
 
 impl fmt::Debug for Remote {

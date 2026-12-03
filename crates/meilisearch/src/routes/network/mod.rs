@@ -75,8 +75,9 @@ async fn get_network(
 ) -> Result<HttpResponse, ResponseError> {
     index_scheduler.features().check_network("Using the /network route")?;
 
-    let network = index_scheduler.network();
+    let mut network = index_scheduler.network();
     debug!(returns = ?network, "Get network");
+    network.hide_secrets();
     Ok(HttpResponse::Ok().json(network))
 }
 
