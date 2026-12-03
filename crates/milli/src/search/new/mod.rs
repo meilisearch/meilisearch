@@ -100,19 +100,6 @@ impl<'ctx> SearchContext<'ctx> {
         index_uid: &'ctx str,
         before_search: OffsetDateTime,
     ) -> Result<Self> {
-        let searchable_fids = index.searchable_fields_and_weights(txn, fields_ids_map)?;
-        let exact_attributes_ids = index.exact_attributes_ids(txn, fields_ids_map)?;
-
-        let mut exact = Vec::new();
-        let mut tolerant = Vec::new();
-        for (_name, fid, weight) in searchable_fids {
-            if exact_attributes_ids.contains(&fid) {
-                exact.push((fid, weight));
-            } else {
-                tolerant.push((fid, weight));
-            }
-        }
-
         let prefix_search = index.prefix_search(txn)?.unwrap_or_default();
 
         Ok(Self {

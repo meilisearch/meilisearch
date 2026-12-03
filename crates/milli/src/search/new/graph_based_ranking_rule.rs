@@ -252,9 +252,7 @@ impl<'ctx, G: RankingRuleGraphTrait> RankingRule<'ctx, QueryGraph> for GraphBase
 
         let mut universe = universe.clone();
 
-        let mut used_conditions = SmallBitmap::for_interned_values_in(&graph.conditions_interner);
         let mut good_paths = vec![];
-        let mut considered_paths = vec![];
 
         // For each path of the given cost, we will compute its associated
         // document ids.
@@ -269,7 +267,6 @@ impl<'ctx, G: RankingRuleGraphTrait> RankingRule<'ctx, QueryGraph> for GraphBase
         let visitor = PathVisitor::new(cost, graph, all_costs, dead_ends_cache);
 
         visitor.visit_paths(&mut |path, graph, dead_ends_cache| {
-            considered_paths.push(path.to_vec());
             // If the universe is empty, stop exploring the graph, since no docids will ever be found anymore.
             if universe.is_empty() {
                 return Ok(ControlFlow::Break(()));
@@ -315,9 +312,6 @@ impl<'ctx, G: RankingRuleGraphTrait> RankingRule<'ctx, QueryGraph> for GraphBase
 
             // Accumulate the path for logging purposes only
             good_paths.push(path.to_vec());
-            for &condition in path {
-                used_conditions.insert(condition);
-            }
             bucket |= &path_docids;
             // Reduce the size of the universe so that we can more optimistically discard candidate paths
             universe -= &path_docids;

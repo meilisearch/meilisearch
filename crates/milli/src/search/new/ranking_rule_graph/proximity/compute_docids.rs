@@ -117,19 +117,12 @@ fn compute_prefix_edges(
     docids: &mut RoaringBitmap,
     universe: &RoaringBitmap,
 ) -> Result<()> {
-    let mut used_left_words = BTreeSet::new();
-    let mut used_left_phrases = BTreeSet::new();
-    let mut used_right_prefix = BTreeSet::new();
-
     let mut universe = universe.clone();
     if let Some(phrase) = left_phrase {
         // TODO we can clearly give the universe to this method
         //      Unfortunately, it is deserializing/computing stuff and
         //      keeping the result as a materialized bitmap.
         let phrase_docids = ctx.get_phrase_docids(phrase)?;
-        if !phrase_docids.is_empty() {
-            used_left_phrases.insert(phrase);
-        }
         universe &= phrase_docids;
         if universe.is_empty() {
             return Ok(());
@@ -143,8 +136,6 @@ fn compute_prefix_edges(
         forward_proximity,
     )? {
         if !new_docids.is_empty() {
-            used_left_words.insert(left_word);
-            used_right_prefix.insert(right_prefix);
             *docids |= new_docids;
         }
     }
@@ -158,8 +149,6 @@ fn compute_prefix_edges(
             backward_proximity,
         )? {
             if !new_docids.is_empty() {
-                used_left_words.insert(left_word);
-                used_right_prefix.insert(right_prefix);
                 *docids |= new_docids;
             }
         }
