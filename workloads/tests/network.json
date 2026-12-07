@@ -304,34 +304,34 @@
         "leader": "prod1",
         "remotes": {
           "prod1": {
-            "searchApiKey": "foo1",
+            "searchApiKey": "XXX...",
             "status": "available",
             "url": "http://localhost:7701",
-            "writeApiKey": "bar1"
+            "writeApiKey": "XXX..."
           },
           "prod2": {
-            "searchApiKey": "foo2",
+            "searchApiKey": "XXX...",
             "status": "available",
             "url": "http://localhost:7702",
-            "writeApiKey": "bar2"
+            "writeApiKey": "XXX..."
           },
           "prod3": {
-            "searchApiKey": "foo3",
+            "searchApiKey": "XXX...",
             "status": "available",
             "url": "http://localhost:7703",
-            "writeApiKey": "bar3"
+            "writeApiKey": "XXX..."
           },
           "prod4": {
-            "searchApiKey": "foo4",
+            "searchApiKey": "XXX...",
             "status": "available",
             "url": "http://localhost:7704",
-            "writeApiKey": "bar4"
+            "writeApiKey": "XXX..."
           },
           "prod5": {
-            "searchApiKey": "foo5",
+            "searchApiKey": "XXX...",
             "status": "available",
             "url": "http://localhost:7705",
-            "writeApiKey": "bar5"
+            "writeApiKey": "XXX..."
           }
         },
         "self": "prod1",

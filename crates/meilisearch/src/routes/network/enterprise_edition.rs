@@ -92,7 +92,7 @@ async fn patch_network_without_origin(
         return Err(MeilisearchHttpError::UnexpectedNetworkPreviousRemotes.into());
     }
 
-    let merged_network = merge_networks(old_network.clone(), new_network)?;
+    let mut merged_network = merge_networks(old_network.clone(), new_network)?;
 
     // When a network task must be created, perform some sanity checks against common errors:
     // - missing experimental feature on an host from the network
@@ -310,6 +310,9 @@ async fn patch_network_without_origin(
             }
         })
         .await??;
+
+        merged_network.hide_secrets();
+
         Ok(HttpResponse::Ok().json(merged_network))
     }
 }
