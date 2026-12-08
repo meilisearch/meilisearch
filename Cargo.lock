@@ -805,6 +805,7 @@ dependencies = [
 [[package]]
 name = "bumparaw-collections"
 version = "0.2.0"
+source = "git+https://github.com/meilisearch/bumparaw-collections/?branch=raw_value_ext#6de7d1827d2fe5d07a42563118937f49432e9c96"
 dependencies = [
  "allocator-api2",
  "bitpacking",

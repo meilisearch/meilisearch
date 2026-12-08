@@ -47,7 +47,7 @@ backoff = { version = "0.4.0", features = ["futures", "tokio"] }
 rusty-s3 = "0.8.1"
 tokio = { version = "1.53.1", features = ["full"] }
 wip = "0.2.0"
-bumparaw-collections = { version = "0.2.0", path = "../../../bumparaw-collections" }
+bumparaw-collections = { git = "https://github.com/meilisearch/bumparaw-collections/", branch = "raw_value_ext" }
 
 [dev-dependencies]
 big_s = "1.0.2"

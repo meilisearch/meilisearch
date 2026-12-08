@@ -108,7 +108,7 @@ backoff = { version = "0.4.0", features = ["tokio"] }
 humantime = { version = "2.4.0", default-features = false }
 cidr = { version = "0.3.2", features = ["serde"] }
 routes = { path = "../routes" }
-bumparaw-collections = { path = "../../../bumparaw-collections" }
+bumparaw-collections = { git = "https://github.com/meilisearch/bumparaw-collections/", branch = "raw_value_ext" }
 fst = "0.4.7"
 wip = "0.2.0"
 
