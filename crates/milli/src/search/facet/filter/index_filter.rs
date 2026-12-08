@@ -190,11 +190,11 @@ impl IndexFilter {
             ValueBounds::FieldIsNull => index.null_faceted_documents_ids(rtxn, field_id)?,
             ValueBounds::FieldExists => index.exists_faceted_documents_ids(rtxn, field_id)?,
             ValueBounds::Equal { normalized, number } => {
-                evaluate_equal(rtxn, field_id, numbers_db, strings_db, normalized, number)?
+                evaluate_equal(rtxn, field_id, numbers_db, strings_db, &normalized, number)?
             }
             ValueBounds::NotEqual { normalized, number } => {
                 index.documents_ids(rtxn)?
-                    - evaluate_equal(rtxn, field_id, numbers_db, strings_db, normalized, number)?
+                    - evaluate_equal(rtxn, field_id, numbers_db, strings_db, &normalized, number)?
             }
             ValueBounds::Contains { normalized } => {
                 let finder = Finder::new(&normalized);

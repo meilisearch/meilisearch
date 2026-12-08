@@ -147,6 +147,11 @@ impl RoFeatures {
         }
     }
 
+    pub fn check_personalization(&self, disabled_action: &'static str) -> Result<()> {
+        wip::fixme!("add personalization feature");
+        Ok(())
+    }
+
     pub fn check_network(&self, disabled_action: &'static str) -> Result<()> {
         if self.runtime.network {
             Ok(())

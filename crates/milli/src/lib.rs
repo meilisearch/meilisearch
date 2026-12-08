@@ -26,6 +26,7 @@ pub mod index;
 mod localized_attributes_rules;
 pub mod must_stop_processing;
 pub mod order_by_map;
+pub mod personalization;
 pub mod prompt;
 pub mod proximity;
 pub mod score_details;
@@ -48,6 +49,7 @@ use std::convert::{TryFrom, TryInto};
 use std::fmt;
 use std::hash::BuildHasherDefault;
 
+use bumpalo::Bump;
 use charabia::normalizer::{CharNormalizer, CompatibilityDecompositionNormalizer};
 pub use documents::GeoSortStrategy;
 pub use filter_parser::{
@@ -61,7 +63,8 @@ pub use search::new::{
     execute_search, filtered_universe, DefaultSearchLogger, SearchContext, SearchLogger,
     VisualSearchLogger,
 };
-use serde::de::DeserializeSeed as _;
+use serde::de::{DeserializeSeed as _, Error as _};
+use serde_json::value::RawValue;
 use serde_json::Value;
 pub use thread_pool_no_abort::{CaughtPanic, ThreadPoolNoAbort, ThreadPoolNoAbortBuilder};
 use value_paths_visitor::ValuePathsVisitor;
@@ -441,6 +444,28 @@ pub fn is_faceted_by(field: &str, facet: &str) -> bool {
 
 pub fn normalize_facet(original: &str) -> String {
     CompatibilityDecompositionNormalizer.normalize_str(original.trim()).to_lowercase()
+}
+
+pub fn normalized_facet_from_raw_value(
+    raw: &RawValue,
+    bump: &Bump,
+) -> Result<(String, Option<f64>), serde_json::Error> {
+    const EXP: &str = "a boolean, a number or a string";
+    let (normalized, number) = match bumparaw_collections::Value::from_raw_value(raw, bump)? {
+        bumparaw_collections::Value::Bool(b) => (b.to_string(), None),
+        bumparaw_collections::Value::Number(number) => (number.to_string(), Some(number.to_f64())),
+        bumparaw_collections::Value::String(original) => (normalize_facet(original), None),
+        bumparaw_collections::Value::Null => {
+            return Err(serde_json::Error::invalid_type(serde::de::Unexpected::Unit, &EXP))
+        }
+        bumparaw_collections::Value::Array(_) => {
+            return Err(serde_json::Error::invalid_type(serde::de::Unexpected::Seq, &EXP))
+        }
+        bumparaw_collections::Value::Object(_) => {
+            return Err(serde_json::Error::invalid_type(serde::de::Unexpected::Map, &EXP))
+        }
+    };
+    Ok((normalized, number))
 }
 
 /// Retrieve the content of an env variable or use a default value if not present.

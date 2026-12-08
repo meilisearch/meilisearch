@@ -18,6 +18,7 @@ pub use enterprise_edition as current_edition;
 pub mod archive_ext;
 pub mod dynamic_search_rules;
 pub mod error;
+pub mod events;
 pub mod facet_values_sort;
 pub mod features;
 pub mod index_uid;

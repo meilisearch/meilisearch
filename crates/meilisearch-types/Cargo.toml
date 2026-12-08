@@ -13,9 +13,11 @@ license.workspace = true
 [dependencies]
 actix-web = { version = "4.14.1", default-features = false }
 anyhow = "1.0.104"
+arc-swap = "1.9.5"
 base64 = "0.22.1"
+boxcar = "0.2.14"
 bumpalo = "3.20.3"
-bumparaw-collections = "0.2.0"
+bumparaw-collections = { path = "../../../bumparaw-collections" }
 byte-unit = { version = "5.2.5", features = ["serde"] }
 convert_case = "0.9.0"
 csv = "1.4.0"
@@ -54,6 +56,7 @@ utoipa = { version = "5.5.0", features = [
     "openapi_extensions",
 ] }
 uuid = { version = "1.24.0", features = ["serde", "v4"] }
+wip = "0.2.0"
 
 [dev-dependencies]
 # fixed version due to format breakages in v1.40

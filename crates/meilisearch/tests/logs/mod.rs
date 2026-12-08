@@ -11,6 +11,7 @@ use meilisearch::analytics::Analytics;
 use meilisearch::personalization::PersonalizationService;
 use meilisearch::search_queue::SearchQueue;
 use meilisearch::{create_app, Opt, ServicesData, SubscriberForSecondLayer};
+use meilisearch_types::events::EventProducer;
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::Layer;
@@ -49,6 +50,7 @@ async fn basic_test_log_stream_route() {
         server.service.options.experimental_search_queue_size,
         NonZeroUsize::new(1).unwrap(),
     );
+    let event_producer = EventProducer::empty();
 
     let app = actix_web::test::init_service(create_app(
         ServicesData {
@@ -59,6 +61,7 @@ async fn basic_test_log_stream_route() {
             logs_route_handle: Data::new(route_layer_handle),
             logs_stderr_handle: Data::new(stderr_layer_handle),
             analytics: Data::new(Analytics::no_analytics()),
+            event_producer: Data::new(event_producer),
         },
         server.service.options.clone(),
         true,

@@ -17,7 +17,8 @@ use uuid::Uuid;
 use crate::batches::BatchId;
 use crate::dynamic_search_rules::{DynamicSearchRuleUpdateRequest, RuleUid};
 use crate::error::ResponseError;
-use crate::index_uid::DsrIndex;
+use crate::events::VerbUpdateRequest;
+use crate::index_uid::{DsrIndex, ProfileIndex};
 use crate::index_uid_pattern::IndexUidPattern;
 use crate::keys::Key;
 use crate::settings::{Settings, Unchecked};
@@ -78,6 +79,7 @@ impl Task {
             | IndexDeletion { index_uid }
             | IndexCompaction { index_uid } => Some(index_uid),
             DsrUpdate { .. } | DsrClear => Some(DsrIndex::dsr_uid()),
+            ProfileUpdate { .. } | VerbUpdate(_) => Some(ProfileIndex::profile_uid()),
         }
     }
 
@@ -89,7 +91,8 @@ impl Task {
     /// Return the content-uuid if there is one
     pub fn content_uuid(&self) -> Option<Uuid> {
         match self.kind {
-            KindWithContent::DocumentAdditionOrUpdate { content_file, .. } => Some(content_file),
+            KindWithContent::DocumentAdditionOrUpdate { content_file, .. }
+            | KindWithContent::ProfileUpdate { content_file, .. } => Some(content_file),
             KindWithContent::DocumentEdition { .. }
             | KindWithContent::DocumentDeletion { .. }
             | KindWithContent::DocumentDeletionByFilter { .. }
@@ -108,7 +111,8 @@ impl Task {
             | KindWithContent::NetworkTopologyChange { .. }
             | KindWithContent::IndexCompaction { .. }
             | KindWithContent::DsrUpdate { .. }
-            | KindWithContent::DsrClear => None,
+            | KindWithContent::DsrClear
+            | KindWithContent::VerbUpdate(_) => None,
         }
     }
 }
@@ -192,6 +196,22 @@ pub enum KindWithContent {
     NetworkTopologyChange(network::NetworkTopologyChange),
     DsrUpdate(DsrUpdate),
     DsrClear,
+    VerbUpdate(VerbUpdate),
+    ProfileUpdate {
+        event_count: u64,
+        content_file: Uuid,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum VerbUpdate {
+    #[serde(rename_all = "camelCase")]
+    CreateOrUpdate {
+        rule_id: String,
+        update: VerbUpdateRequest,
+    },
+    Deletion(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -271,6 +291,8 @@ impl KindWithContent {
             KindWithContent::NetworkTopologyChange { .. } => Kind::NetworkTopologyChange,
             KindWithContent::DsrUpdate { .. } => Kind::DsrUpdate,
             KindWithContent::DsrClear => Kind::DsrClear,
+            KindWithContent::ProfileUpdate { .. } => Kind::ProfileUpdate,
+            KindWithContent::VerbUpdate(_) => Kind::VerbUpdate,
         }
     }
 
@@ -302,6 +324,7 @@ impl KindWithContent {
                 indexes
             }
             DsrUpdate { .. } | DsrClear => vec![DsrIndex::dsr_uid()],
+            ProfileUpdate { .. } | VerbUpdate(_) => vec![ProfileIndex::profile_uid()],
             IndexSwap { swaps } => {
                 let mut indexes = HashSet::<&str>::default();
                 for swap in swaps {
@@ -317,7 +340,8 @@ impl KindWithContent {
     /// `None` if it cannot be generated.
     pub fn default_details(&self) -> Option<Details> {
         match self {
-            KindWithContent::DocumentAdditionOrUpdate { documents_count, .. } => {
+            KindWithContent::ProfileUpdate { event_count: documents_count, .. }
+            | KindWithContent::DocumentAdditionOrUpdate { documents_count, .. } => {
                 Some(Details::DocumentAdditionOrUpdate {
                     received_documents: *documents_count,
                     indexed_documents: None,
@@ -403,12 +427,14 @@ impl KindWithContent {
                 message: "processing tasks for previous network versions".into(),
             }),
             KindWithContent::DsrUpdate(update) => Some(Details::DsrUpdate(update.clone())),
+            KindWithContent::VerbUpdate(update) => Some(Details::VerbUpdate(update.clone())),
         }
     }
 
     pub fn default_finished_details(&self) -> Option<Details> {
         match self {
-            KindWithContent::DocumentAdditionOrUpdate { documents_count, .. } => {
+            KindWithContent::ProfileUpdate { event_count: documents_count, .. }
+            | KindWithContent::DocumentAdditionOrUpdate { documents_count, .. } => {
                 Some(Details::DocumentAdditionOrUpdate {
                     received_documents: *documents_count,
                     indexed_documents: Some(0),
@@ -494,6 +520,7 @@ impl KindWithContent {
                 Some(network_topology_change.to_details())
             }
             KindWithContent::DsrUpdate(update) => Some(Details::DsrUpdate(update.clone())),
+            KindWithContent::VerbUpdate(update) => Some(Details::VerbUpdate(update.clone())),
         }
     }
 }
@@ -501,7 +528,8 @@ impl KindWithContent {
 impl From<&KindWithContent> for Option<Details> {
     fn from(kind: &KindWithContent) -> Self {
         match kind {
-            KindWithContent::DocumentAdditionOrUpdate { documents_count, .. } => {
+            KindWithContent::ProfileUpdate { event_count: documents_count, .. }
+            | KindWithContent::DocumentAdditionOrUpdate { documents_count, .. } => {
                 Some(Details::DocumentAdditionOrUpdate {
                     received_documents: *documents_count,
                     indexed_documents: None,
@@ -565,6 +593,7 @@ impl From<&KindWithContent> for Option<Details> {
                 Some(network_topology_change.to_details())
             }
             KindWithContent::DsrUpdate(update) => Some(Details::DsrUpdate(update.clone())),
+            KindWithContent::VerbUpdate(update) => Some(Details::VerbUpdate(update.clone())),
         }
     }
 }
@@ -679,6 +708,8 @@ pub enum Kind {
     NetworkTopologyChange,
     DsrUpdate,
     DsrClear,
+    ProfileUpdate,
+    VerbUpdate,
 }
 
 impl Kind {
@@ -692,6 +723,8 @@ impl Kind {
             | Kind::IndexDeletion
             | Kind::IndexUpdate
             | Kind::IndexCompaction
+            | Kind::ProfileUpdate
+            | Kind::VerbUpdate
             | Kind::DsrUpdate
             | Kind::DsrClear => true,
             Kind::IndexSwap
@@ -726,6 +759,8 @@ impl Display for Kind {
             Kind::NetworkTopologyChange => write!(f, "networkTopologyChange"),
             Kind::DsrUpdate => write!(f, "dsrUpdate"),
             Kind::DsrClear => write!(f, "dsrClear"),
+            Kind::ProfileUpdate => write!(f, "profileUpdate"),
+            Kind::VerbUpdate => write!(f, "personalizationUpdate"),
         }
     }
 }
@@ -864,6 +899,7 @@ pub enum Details {
         message: String,
     },
     DsrUpdate(DsrUpdate),
+    VerbUpdate(VerbUpdate),
 }
 
 #[derive(Debug, PartialEq, Clone, Serialize, Deserialize, ToSchema)]
@@ -906,7 +942,8 @@ impl Details {
             | Self::Export { .. }
             | Self::UpgradeDatabase { .. }
             | Self::IndexSwap { .. }
-            | Self::DsrUpdate { .. } => (),
+            | Self::DsrUpdate(_)
+            | Self::VerbUpdate(_) => (),
             Self::NetworkTopologyChange { moved_documents: _, message } => {
                 *message = format!("Failed. Previous status: {}", message);
             }

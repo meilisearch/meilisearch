@@ -151,6 +151,15 @@ impl DsrIndex {
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct ProfileIndex;
+
+impl ProfileIndex {
+    pub const fn profile_uid() -> &'static str {
+        ".meili_profile"
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ForeignIndexUid(pub IndexUid);
 

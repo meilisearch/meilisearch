@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
 use index_scheduler::IndexScheduler;
 use meilisearch_auth::AuthFilter;
@@ -7,9 +7,7 @@ use meilisearch_types::heed::RoTxn;
 use meilisearch_types::index_uid::{ForeignIndexUid, IndexUid, SourceIndexUid};
 use meilisearch_types::milli::progress::Progress;
 use meilisearch_types::milli::search::steps::PerformRetrievalStep;
-use meilisearch_types::milli::{
-    self, make_document, ExternalDocumentsIds, FieldId, FieldsIdsMap, ForeignKey,
-};
+use meilisearch_types::milli::{self, FieldsIdsMap, ForeignKey};
 use meilisearch_types::{ForeignKeysPerIndex, Index};
 use permissive_json_pointer::{map_leaf_values, map_leaf_values_in_object, visit_leaf_values};
 use serde_json::{Map, Value};
@@ -17,7 +15,7 @@ use serde_json::{Map, Value};
 use crate::documents_retrieval::preprocessing::{
     fuse_remote_documents, take_document_id_from_federation_hit, take_federation_hit,
 };
-use crate::documents_retrieval::{RemoteErrors, RemoteRetrieveDocuments};
+use crate::documents_retrieval::{IndexDocumentMaker, RemoteErrors, RemoteRetrieveDocuments};
 use crate::routes::indexes::documents::{BrowseQuery, BrowseQueryWithIndex};
 use crate::search::federated::types::PreprocessedQuery;
 use crate::search::federated::NetworkPartitioner;
@@ -88,7 +86,8 @@ impl<'a> HydrationFormatter<'a> {
             tracing::warn!("Foreign key value `{value:?}` is not a valid document id when hydrating fields `{:?}`", self.field_names);
             return Ok(());
         };
-        let document = self.document_maker.make_document(&external_document_id)?;
+        let document =
+            self.document_maker.make_document(external_document_id.as_ref())?.unwrap_or_default();
         *value = Value::Object(document);
 
         Ok(())
@@ -109,54 +108,6 @@ impl<'a> HydrationFormatter<'a> {
         );
 
         res
-    }
-}
-
-struct IndexDocumentMaker<'a> {
-    index: &'a Index,
-    rtxn: &'a RoTxn<'a>,
-    external_documents_ids: ExternalDocumentsIds,
-    displayed_ids: BTreeSet<FieldId>,
-    fields_ids_map: &'a FieldsIdsMap,
-}
-
-impl<'a> IndexDocumentMaker<'a> {
-    fn new(
-        index: &'a Index,
-        rtxn: &'a RoTxn<'a>,
-        fields_ids_map: &'a FieldsIdsMap,
-    ) -> milli::Result<Self> {
-        let external_documents_ids = index.external_documents_ids();
-
-        // If displayed_fields_ids is None, we use all the fields ids present in the fields_ids_map
-        let displayed_ids = index.displayed_fields_ids(rtxn, fields_ids_map)?.map_or_else(
-            || fields_ids_map.iter().map(|(id, _)| id).collect(),
-            |fields| fields.into_iter().collect::<BTreeSet<_>>(),
-        );
-
-        Ok(Self { index, rtxn, external_documents_ids, displayed_ids, fields_ids_map })
-    }
-
-    /// Make the document from the foreign index using the displayed fields.
-    fn make_document(
-        &self,
-        external_document_id: &ForeignExternalDocumentId,
-    ) -> Result<Map<String, Value>, ResponseError> {
-        let Some(id) = self.external_documents_ids.get(self.rtxn, external_document_id)? else {
-            tracing::warn!(
-                "Foreign key value `{external_document_id:?}` does not match any document id"
-            );
-            return Ok(Map::new());
-        };
-
-        let obkv = self.index.document(self.rtxn, id)?;
-        let selectors: Vec<_> = self
-            .displayed_ids
-            .iter()
-            .map(|&fid| self.fields_ids_map.name(fid).expect("Missing field name"))
-            .collect();
-
-        make_document(obkv, self.fields_ids_map, &selectors).map_err(ResponseError::from)
     }
 }
 
@@ -253,7 +204,9 @@ fn local_fetch_hydration_documents(
         let fields_ids_map = index.fields_ids_map(&rtxn)?;
         let document_maker = IndexDocumentMaker::new(&index, &rtxn, &fields_ids_map)?;
         for docid in docids {
-            let document = document_maker.make_document(docid)?;
+            let Some(document) = document_maker.make_document(docid.as_ref())? else {
+                continue;
+            };
             hydration_documents.insert((index_uid.clone(), docid.clone()), document);
         }
     }
@@ -316,7 +269,7 @@ async fn federated_fetch_hydration_documents(
 
     //remote
     let remote_retrieve_documents =
-        RemoteRetrieveDocuments::start(network_partitioner, params, remote_queries, progress)
+        RemoteRetrieveDocuments::start(network_partitioner, &params, remote_queries, progress)
             .await?;
 
     // Perform local search

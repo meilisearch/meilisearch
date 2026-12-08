@@ -333,7 +333,7 @@ async fn federated_process_foreign_filters(
 
     //remote
     let remote_retrieve_documents =
-        RemoteRetrieveDocuments::start(partitioner, params, remote_queries, progress).await?;
+        RemoteRetrieveDocuments::start(partitioner, &params, remote_queries, progress).await?;
 
     // Perform local search
     let mut foreign_filters_external_docids =

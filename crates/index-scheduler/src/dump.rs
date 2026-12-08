@@ -154,6 +154,11 @@ impl<'a> Dump<'a> {
             network: task.network,
             custom_metadata: task.custom_metadata,
             kind: match task.kind {
+                KindDump::ProfileUpdate { event_count } => KindWithContent::ProfileUpdate {
+                    event_count,
+                    content_file: content_uuid.ok_or(Error::CorruptedDump)?,
+                },
+                KindDump::VerbUpdate(update) => KindWithContent::VerbUpdate(update),
                 KindDump::DocumentImport {
                     primary_key,
                     method,

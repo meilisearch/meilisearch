@@ -25,7 +25,7 @@ use crate::extractors::authentication::policies::*;
 use crate::extractors::authentication::GuardedData;
 use crate::personalization::PersonalizationService;
 use crate::routes::indexes::search_analytics::{SearchAggregator, SearchGET, SearchPOST};
-use crate::routes::parse_include_metadata_header;
+use crate::routes::{parse_include_metadata_header, parse_ms_user_id_header};
 use crate::search::federated::types::PreprocessedQuery;
 use crate::search::federated::NetworkPartitioner;
 use crate::search::{
@@ -567,12 +567,14 @@ pub async fn search_with_url_query(
         let mut aggregate = SearchAggregator::<SearchGET>::from_query(&query);
 
         let include_metadata = parse_include_metadata_header(&req);
+        let user_id = parse_ms_user_id_header(&req).map(ToString::to_string);
         let is_proxy = false;
         let document_retrieval = DocumentSearch::new(
             std::sync::Arc::clone(&personalization_service),
             is_proxy,
             include_metadata,
             request_uid,
+            user_id,
         );
 
         let search_result = document_retrieval
@@ -643,6 +645,7 @@ pub async fn legacy_search_with_url_query(
     let mut aggregate = SearchAggregator::<SearchGET>::from_query(&query);
 
     let include_metadata = parse_include_metadata_header(&req);
+    let user_id = parse_ms_user_id_header(&req).map(ToString::to_string);
 
     let search_result = legacy_search(
         query,
@@ -650,6 +653,7 @@ pub async fn legacy_search_with_url_query(
         index_uid,
         request_uid,
         include_metadata,
+        user_id,
         &progress,
         &auth_filter,
         &personalization_service,
@@ -678,6 +682,7 @@ pub(crate) async fn legacy_search(
     index_uid: IndexUid,
     request_uid: Uuid,
     include_metadata: bool,
+    user_id: Option<String>,
     progress: &Progress,
     auth_filter: &AuthFilter,
     service: &PersonalizationService,
@@ -731,6 +736,7 @@ pub(crate) async fn legacy_search(
             false,
             request_uid,
             include_metadata,
+            user_id,
             ShowFederationInfo::OnNetworkOnly,
             service,
             progress,
@@ -771,6 +777,7 @@ pub(crate) async fn legacy_search(
                     features,
                     request_uid,
                     include_metadata,
+                    user_id,
                 },
                 &index_scheduler,
                 &index,
@@ -886,12 +893,14 @@ pub async fn search_with_post(
         let mut aggregate = SearchAggregator::<SearchPOST>::from_query(&query);
 
         let include_metadata = parse_include_metadata_header(&req);
+        let user_id = parse_ms_user_id_header(&req).map(ToString::to_string);
         let is_proxy = false;
         let document_retrieval = DocumentSearch::new(
             std::sync::Arc::clone(&personalization_service),
             is_proxy,
             include_metadata,
             request_uid,
+            user_id,
         );
 
         let search_result = document_retrieval
@@ -963,6 +972,7 @@ pub async fn legacy_search_with_post(
     let mut aggregate = SearchAggregator::<SearchPOST>::from_query(&query);
 
     let include_metadata = parse_include_metadata_header(&req);
+    let user_id = parse_ms_user_id_header(&req).map(ToString::to_string);
 
     let search_result = legacy_search(
         query,
@@ -970,6 +980,7 @@ pub async fn legacy_search_with_post(
         index_uid,
         request_uid,
         include_metadata,
+        user_id,
         &progress,
         &auth_filter,
         &personalization_service,

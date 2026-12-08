@@ -624,6 +624,12 @@ impl From<Details> for DetailsView {
                     DetailsView { rule: None, updated_rules: Some(1), ..Default::default() }
                 }
             },
+            Details::VerbUpdate(update) => match update {
+                crate::tasks::VerbUpdate::CreateOrUpdate { rule_id: _, update: _ }
+                | crate::tasks::VerbUpdate::Deletion(_) => {
+                    DetailsView { rule: None, updated_rules: Some(1), ..Default::default() }
+                }
+            },
         }
     }
 }

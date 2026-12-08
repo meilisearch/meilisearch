@@ -30,6 +30,7 @@ mod index_mapper;
 #[cfg(test)]
 mod insta_snapshot;
 mod lru;
+mod personalization;
 mod processing;
 mod queue;
 mod scheduler;

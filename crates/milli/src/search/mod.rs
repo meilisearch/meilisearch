@@ -2,6 +2,7 @@ use std::cell::Cell;
 use std::fmt;
 use std::sync::Arc;
 
+use bumpalo::Bump;
 use charabia::Language;
 use itertools::Itertools;
 use levenshtein_automata::{LevenshteinAutomatonBuilder as LevBuilder, DFA};
@@ -20,6 +21,7 @@ use crate::documents::GeoSortParameter;
 use crate::dynamic_search_rules::{ConditionOutcomes, DsrFuel, DynamicSearchRules, RulePreview};
 use crate::filterable_attributes_rules::{filtered_matching_patterns, matching_features};
 use crate::index::MatchingStrategy;
+use crate::personalization::ProfileUid;
 use crate::progress::Progress;
 use crate::score_details::{self, ScoreDetails, ScoringStrategy, WeightedScoreValue};
 use crate::search::new::{
@@ -171,6 +173,7 @@ pub struct Search<'a> {
     dynamic_search_rules:
         Option<(Option<&'a DynamicSearchRules>, DsrFuel, Option<&'a RulePreview>)>,
     candidates: Option<&'a RoaringBitmap>,
+    profile: Option<(&'a str, crate::personalization::ProfilesView<'a>)>,
 }
 
 impl<'a> Search<'a> {
@@ -209,6 +212,7 @@ impl<'a> Search<'a> {
             progress,
             dynamic_search_rules: None,
             candidates: None,
+            profile: None,
         }
     }
 
@@ -336,6 +340,15 @@ impl<'a> Search<'a> {
         self
     }
 
+    pub fn profile(
+        &mut self,
+        profile_id: &'a str,
+        profiles: crate::personalization::ProfilesView<'a>,
+    ) -> &mut Search<'a> {
+        self.profile = Some((profile_id, profiles));
+        self
+    }
+
     pub fn index_uid(&self) -> &'a str {
         self.index_uid
     }
@@ -429,6 +442,7 @@ impl<'a> Search<'a> {
 
         let (query_graph, located_query_terms) = query_graph_terms.unzip();
 
+        dbg!(&scales);
         // remove 0-weight scale operations (hide operations), removing corresponding documents from the universe
         scales.retain(|scale| {
             if scale.weight != 0.0 {
@@ -454,9 +468,21 @@ impl<'a> Search<'a> {
                     query_graph.as_ref(),
                     can_skip_hits_internally,
                 )?
-            } else if let Some(mut fuel) =
-                self.dynamic_search_rules.as_ref().map(|(_, fuel, _)| *fuel)
-            {
+            } else {
+                let mut fuel =
+                    self.dynamic_search_rules.as_ref().map(|(_, fuel, _)| *fuel).unwrap_or({
+                        wip::fixme!("remove this lol");
+                        DsrFuel::new(
+                            10,
+                            10,
+                            10,
+                            10,
+                            10,
+                            10,
+                            10,
+                            filter_parser::FilterConstraintFuel::new(10, 10, 10),
+                        )
+                    });
                 let mut partial_results = Vec::new();
                 'scales: for k in (1..=(scales.len())).rev() {
                     for combination in scales.iter().combinations(k) {
@@ -501,14 +527,6 @@ impl<'a> Search<'a> {
                 }
 
                 self.merge_partial_results(&ctx, partial_results, pins)?
-            } else {
-                // fixme: repeated from first `if` case because we don't have if let chains before edition 2024
-                self.execute_single_search(
-                    &mut ctx,
-                    universe,
-                    query_graph.as_ref(),
-                    can_skip_hits_internally,
-                )?
             };
 
         if let Some(VectorStoreStats { total_time, total_queries, total_results }) =
@@ -626,7 +644,7 @@ impl<'a> Search<'a> {
             None
         };
 
-        let (pins, scales, inline_rule_condition_outcomes) = self
+        let (mut pins, mut scales, inline_rule_condition_outcomes) = self
             .dynamic_search_rules
             .map(|(dsrs, fuel, preview)| {
                 DynamicSearchRules::resolve_actions(
@@ -641,6 +659,22 @@ impl<'a> Search<'a> {
             })
             .transpose()?
             .unwrap_or_default();
+
+        let (pins, scales) = if let Some((mut profile_pins, mut profile_scales)) = self
+            .profile
+            .map(|(profile_id, profiles)| {
+                let bump = Bump::new();
+                let profile_id = ProfileUid::new_in(profile_id, &bump);
+                profiles.resolve_actions(profile_id, universe, ctx, &bump)
+            })
+            .transpose()?
+        {
+            profile_pins.append(&mut pins);
+            profile_scales.append(&mut scales);
+            (profile_pins, profile_scales)
+        } else {
+            (pins, scales)
+        };
 
         *universe -= ignored;
 
@@ -796,6 +830,7 @@ impl fmt::Debug for Search<'_> {
             candidates,
             progress: _,
             dynamic_search_rules: _,
+            profile: _,
         } = self;
         f.debug_struct("Search")
             .field("query", query)

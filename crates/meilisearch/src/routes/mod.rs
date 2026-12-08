@@ -65,6 +65,7 @@ pub mod batches;
 pub mod chats;
 mod dump;
 mod dynamic_search_rules;
+pub mod events;
 mod export;
 mod export_analytics;
 pub mod features;
@@ -77,6 +78,7 @@ mod multi_search;
 mod multi_search_analytics;
 pub mod network;
 mod open_api_utils;
+pub mod personalize;
 pub mod render;
 mod render_analytics;
 mod snapshot;
@@ -109,6 +111,8 @@ mod webhooks;
         "/network"=> sub(network::NetworkApi),
         "/webhooks"=> sub(webhooks::WebhooksApi),
         "/dynamic-search-rules"=> sub(dynamic_search_rules::DynamicSearchRulesApi),
+        "/events" => sub(events::EventsApi),
+        "/personalize" => sub(personalize::PersonalizeApi),
         "/render-template" => sub(render::RenderApi),
     ),
     tag = "Root",
@@ -140,6 +144,13 @@ pub fn parse_include_metadata_header(req: &HttpRequest) -> bool {
         .and_then(|h| h.to_str().ok())
         .map(|v| matches!(v.to_lowercase().as_str(), "true" | "1"))
         .unwrap_or(false)
+}
+
+/// Parse the `X-MS-USER-ID` header from an HTTP request.
+///
+/// Returns the user id as a string if present and valid UTF-8. Otherwise returns `None`.
+pub fn parse_ms_user_id_header(req: &HttpRequest) -> Option<&str> {
+    req.headers().get("X-MS-USER-ID").and_then(|h| h.to_str().ok())
 }
 
 /// A summarized view of a task, returned when a task is enqueued

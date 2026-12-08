@@ -5,7 +5,9 @@ use std::{fs, thread};
 
 use meilisearch_types::heed::types::{SerdeJson, Str};
 use meilisearch_types::heed::{Database, DatabaseOpener, RoTxn, RwTxn, WithoutTls};
-use meilisearch_types::index_uid::{AnyIndex, DsrIndex, UserIndex, RESERVED_UID_PREFIX};
+use meilisearch_types::index_uid::{
+    AnyIndex, DsrIndex, ProfileIndex, UserIndex, RESERVED_UID_PREFIX,
+};
 use meilisearch_types::milli::database_stats::DatabaseStats;
 use meilisearch_types::milli::index::RollbackOutcome;
 use meilisearch_types::milli::sharding::Shards;
@@ -791,5 +793,26 @@ impl<'a> IndexUid<'a> for DsrIndex {
 
     fn count(db: Database<Str, UuidCodec>, rtxn: &RoTxn) -> Result<u64> {
         Ok(if db.get(rtxn, Self::dsr_uid())?.is_some() { 1 } else { 0 })
+    }
+}
+
+impl<'a> IndexUid<'a> for ProfileIndex {
+    fn count(db: Database<Str, UuidCodec>, rtxn: &RoTxn) -> Result<u64> {
+        Ok(if db.get(rtxn, Self::profile_uid())?.is_some() { 1 } else { 0 })
+    }
+
+    fn try_from_uid(uid: &'a str) -> Result<Self>
+    where
+        Self: Sized,
+    {
+        if uid == Self::profile_uid() {
+            Ok(Self)
+        } else {
+            Err(Error::ExpectedProfileUid { index_uid: uid.to_string() })
+        }
+    }
+
+    fn uid(&self) -> &'a str {
+        Self::profile_uid()
     }
 }

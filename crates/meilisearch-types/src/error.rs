@@ -159,7 +159,7 @@ impl fmt::Display for ErrorType {
 /// so we can get a value of the `Code` enum with the correct variant by calling
 /// `MyErrorCode::default().error_code()`.
 macro_rules! make_error_codes {
-    ($($code_ident:ident, $err_type:ident, $status:ident, $description:literal);*) => {
+    ($($code_ident:ident, $err_type:ident, $status:ident, $description:literal);*$(;)?) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, ToSchema, enum_iterator::Sequence)]
         #[schema(rename_all = "snake_case")]
         pub enum Code {
@@ -1207,7 +1207,19 @@ InvalidDynamicSearchRuleFilterActive           , InvalidRequest       , BAD_REQU
 "The [`filter.active`](/reference/api/search-rules/list-search-rules#body-filter-one-of-1-active-one-of-0) parameter is invalid. It should be a boolean" ;
 
 DynamicSearchRuleNotFound                      , InvalidRequest       , NOT_FOUND,
-"This error occurs when the provided `uid` does not correspond to any configured dynamic search rule."
+"This error occurs when the provided `uid` does not correspond to any configured dynamic search rule." ;
+
+InvalidPersonalizationRuleLimit                , InvalidRequest       , BAD_REQUEST,
+"The [`limit`](/reference/api/personalization-rules/list-personalization-rules#body-limit) parameter is invalid. It should be a positive integer." ;
+
+InvalidPersonalizationRuleOffset               , InvalidRequest       , BAD_REQUEST,
+"The [`offset`](/reference/api/personalization-rules/list-personalization-rules#body-offset) parameter is invalid. It should be a positive or zero integer." ;
+
+PersonalizationRuleNotFound                    , InvalidRequest       , NOT_FOUND,
+"This error occurs when the provided `uid` does not correspond to any configured personalization rule." ;
+
+InvalidPersonalizationRuleWeights              , InvalidRequest       , BAD_REQUEST,
+"The weights in a personalization rules must not be empty, and must be positive numbers." ;
 }
 
 impl ErrorCode for JoinError {

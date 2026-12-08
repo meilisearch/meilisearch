@@ -42,6 +42,7 @@ use http_client::policy::IpPolicy;
 use index_scheduler::versioning::Versioning;
 use index_scheduler::{IndexScheduler, IndexSchedulerOptions};
 use meilisearch_auth::{open_auth_store_env, AuthController};
+use meilisearch_types::events::EventProducer;
 use meilisearch_types::heed::CommitOrAbort;
 use meilisearch_types::milli::constants::VERSION_MAJOR;
 use meilisearch_types::milli::dynamic_search_rules::DsrFuel;
@@ -782,6 +783,7 @@ pub fn configure_data(config: &mut web::ServiceConfig, services: ServicesData, o
         logs_route_handle,
         logs_stderr_handle,
         analytics,
+        event_producer,
     } = services;
 
     let http_payload_size_limit = opt.http_payload_size_limit.as_u64() as usize;
@@ -793,6 +795,7 @@ pub fn configure_data(config: &mut web::ServiceConfig, services: ServicesData, o
         .app_data(personalization_service)
         .app_data(logs_route_handle)
         .app_data(logs_stderr_handle)
+        .app_data(event_producer)
         .app_data(web::Data::new(opt.clone()))
         .app_data(
             web::JsonConfig::default()
@@ -863,4 +866,5 @@ pub struct ServicesData {
     pub logs_route_handle: Data<LogRouteHandle>,
     pub logs_stderr_handle: Data<LogStderrHandle>,
     pub analytics: Data<Analytics>,
+    pub event_producer: Data<EventProducer>,
 }

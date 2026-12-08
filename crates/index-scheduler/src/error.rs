@@ -123,6 +123,11 @@ pub enum Error {
         meilisearch_types::index_uid::DsrIndex::dsr_uid()
     )]
     ExpectedDsrUid { index_uid: String },
+    #[error(
+        "Expected profile-specific uid `{}`, got `{index_uid}`",
+        meilisearch_types::index_uid::ProfileIndex::profile_uid()
+    )]
+    ExpectedProfileUid { index_uid: String },
     #[error("Task `{0}` not found.")]
     TaskNotFound(TaskId),
     #[error("Task `{0}` does not contain any documents. Only `documentAdditionOrUpdate` tasks with the statuses `enqueued` or `processing` contain documents")]
@@ -251,6 +256,7 @@ impl Error {
             | Error::InvalidTaskCanceledBy { .. }
             | Error::InvalidIndexUid { .. }
             | Error::ExpectedDsrUid { .. }
+            | Error::ExpectedProfileUid { .. }
             | Error::TaskNotFound(_)
             | Error::TaskFileNotFound(_)
             | Error::BatchNotFound(_)
@@ -330,7 +336,9 @@ impl ErrorCode for Error {
             Error::InvalidTaskStatuses { .. } => Code::InvalidTaskStatuses,
             Error::InvalidTaskTypes { .. } => Code::InvalidTaskTypes,
             Error::InvalidTaskCanceledBy { .. } => Code::InvalidTaskCanceledBy,
-            Error::InvalidIndexUid { .. } | Error::ExpectedDsrUid { .. } => Code::InvalidIndexUid,
+            Error::InvalidIndexUid { .. }
+            | Error::ExpectedDsrUid { .. }
+            | Error::ExpectedProfileUid { .. } => Code::InvalidIndexUid,
             Error::TaskNotFound(_) => Code::TaskNotFound,
             Error::TaskFileNotFound(_) => Code::TaskFileNotFound,
             Error::BatchNotFound(_) => Code::BatchNotFound,
