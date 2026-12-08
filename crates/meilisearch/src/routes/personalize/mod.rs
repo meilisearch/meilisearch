@@ -5,10 +5,13 @@ use actix_web::{
     HttpRequest, HttpResponse,
 };
 use bumpalo::Bump;
-use deserr::actix_web::{AwebJson, AwebQueryParameter};
+use deserr::{
+    actix_web::{AwebJson, AwebQueryParameter},
+    Deserr,
+};
 use index_scheduler::IndexScheduler;
 use meilisearch_types::{
-    deserr::{DeserrJsonError, DeserrQueryParamError},
+    deserr::{query_params::Param, DeserrJsonError, DeserrQueryParamError},
     error::ResponseError,
     events::VerbUpdateRequest,
     keys::actions,
@@ -23,14 +26,14 @@ use meilisearch_types::{
     milli::personalization::VerbRuleFromDb,
 };
 use serde_json::value::RawValue;
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 
 use crate::{
     extractors::authentication::{policies::ActionPolicy, GuardedData},
-    proxy::{proxy, task_network_and_check_leader_and_version, Body},
+    proxy::{proxy, task_network_and_check_leader_and_version, Body, EmptyBody, FixedBody},
     routes::{
-        indexes::documents::CustomMetadataQuery, Pagination, PaginationView, SummarizedTaskView,
-        PAGINATION_DEFAULT_LIMIT,
+        events::EventsApi, indexes::documents::CustomMetadataQuery, Pagination, PaginationView,
+        SummarizedTaskView, PAGINATION_DEFAULT_LIMIT,
     },
 };
 
@@ -39,7 +42,8 @@ use actix_web::web;
 #[routes::routes(
     routes(
         "/rules/{uid}" => [patch(patch_verb), delete(delete_verb), get(get_verb)],
-        "/rules" => [post(list_verbs), delete(clear_rules)],
+        "/rules" => [get(list_verbs), delete(clear_rules)],
+        "/events" => [sub(EventsApi)],
     ),
     tag = "Personalize",
     tags((
@@ -91,18 +95,34 @@ async fn patch_verb(
 
     check_rule(&rule)?;
 
+    let uid = uid.into_inner();
+    let task = verb_update(
+        index_scheduler.into_inner().0,
+        query,
+        VerbUpdate::CreateOrUpdate { rule_id: uid, update: rule.clone() },
+        Body::inline(rule),
+        req,
+    )
+    .await?;
+
+    tracing::debug!(returns = ?task, "Update PSR");
+    Ok(HttpResponse::Accepted().json(task))
+}
+
+async fn verb_update<T: serde::Serialize>(
+    index_scheduler: Data<IndexScheduler>,
+    query: AwebQueryParameter<CustomMetadataQuery, DeserrQueryParamError>,
+    update: VerbUpdate,
+    body: FixedBody<T>,
+    req: HttpRequest,
+) -> Result<SummarizedTaskView, ResponseError> {
     let network = index_scheduler.network();
 
     let CustomMetadataQuery { custom_metadata } = query.into_inner();
 
-    let uid = uid.into_inner();
-
     let task_network = task_network_and_check_leader_and_version(&req, &network)?;
     let mut task = {
-        let kind = KindWithContent::VerbUpdate(VerbUpdate::CreateOrUpdate {
-            rule_id: uid,
-            update: rule.clone(),
-        });
+        let kind = KindWithContent::VerbUpdate(update);
         let index_scheduler = index_scheduler.clone();
         tokio::task::spawn_blocking(move || {
             index_scheduler.register_with_custom_metadata(kind, custom_metadata, task_network)
@@ -111,14 +131,10 @@ async fn patch_verb(
     };
 
     if let Some(task_network) = task.network.take() {
-        proxy(&index_scheduler, None, &req, task_network, network, Body::inline(rule), &task)
-            .await?;
+        proxy(&index_scheduler, None, &req, task_network, network, body, &task).await?;
     }
 
-    let task: SummarizedTaskView = task.into();
-
-    tracing::debug!(returns = ?task, "Update PSR");
-    Ok(HttpResponse::Accepted().json(task))
+    Ok(task.into())
 }
 
 fn check_rule(rule: &VerbUpdateRequest) -> Result<(), ResponseError> {
@@ -171,7 +187,22 @@ async fn delete_verb(
     uid: Path<String>,
     req: HttpRequest,
 ) -> Result<HttpResponse, ResponseError> {
-    wip::wip!()
+    index_scheduler
+        .features()
+        .check_personalization("Using the `DELETE /personalize/rules/{:ruleUid}` route")?;
+
+    let uid = uid.into_inner();
+    let task = verb_update(
+        index_scheduler.into_inner().0,
+        query,
+        VerbUpdate::Deletion(uid),
+        EmptyBody::none(),
+        req,
+    )
+    .await?;
+
+    tracing::debug!(returns = ?task, "Delete PSR");
+    Ok(HttpResponse::Accepted().json(task))
 }
 
 #[derive(ToSchema, serde::Serialize)]
@@ -301,12 +332,26 @@ pub struct ListRules {
     offset: usize,
 }
 
+#[derive(Debug, Deserr, IntoParams)]
+#[deserr(error = DeserrQueryParamError, rename_all = camelCase, deny_unknown_fields)]
+#[into_params(rename_all = "camelCase", parameter_in = Query)]
+pub struct ListRulesQuery {
+    /// Maximum number of rules to return
+    #[deserr(default = Param(PAGINATION_DEFAULT_LIMIT as u32), error = DeserrQueryParamError<InvalidPersonalizationRuleLimit>)]
+    #[param(required = false, value_type = u32, example = 12, default = json!(PAGINATION_DEFAULT_LIMIT))]
+    pub limit: Param<u32>,
+    /// Number of rules to skip
+    #[deserr(default, error = DeserrQueryParamError<InvalidPersonalizationRuleOffset>)]
+    #[param(required = false, value_type = Option<u32>, example = 12421)]
+    pub offset: Option<Param<u32>>,
+}
+
 /// List personalization rules
 ///
 /// A paginated view of the personalization rules configured for this instance.
 #[routes::path(
     security(("Bearer" = ["dynamicSearchRules.get", "dynamicSearchRules.*", "*.get", "*"])),
-    request_body = ListRules,
+    params(ListRulesQuery),
     responses(
         (status = OK, description = "Personalization rules are returned.", body = PaginationView<PersonalizationRule>, content_type = "application/json", example = json!({
             "results": [
@@ -352,10 +397,11 @@ async fn list_verbs(
         ActionPolicy<{ actions::DYNAMIC_SEARCH_RULES_GET }>,
         Data<IndexScheduler>,
     >,
-    body: AwebJson<ListRules, DeserrJsonError>,
+    params: AwebQueryParameter<ListRulesQuery, DeserrQueryParamError>,
 ) -> Result<HttpResponse, ResponseError> {
-    let ListRules { limit, offset } = body.into_inner();
-    let pagination = Pagination { offset, limit };
+    let ListRulesQuery { limit: Param(limit), offset } = params.into_inner();
+    let offset = offset.map(|offset| offset.0).unwrap_or(0) as usize;
+    let pagination = Pagination { offset, limit: limit as usize };
     let features = index_scheduler.features();
     let Some(psrs) =
         index_scheduler.profiles(features, "calling the `GET /personalize/rules/{:uid}` route")?

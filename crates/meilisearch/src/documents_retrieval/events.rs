@@ -84,21 +84,23 @@ where
         if fields.is_empty() {
             continue;
         }
-        wip::fixme!("allow indexes to be missing");
         wip::fixme!("consider using pagination");
         wip::fixme!("support non-string docids");
 
+        let index = match index_scheduler.user_index(index_uid.as_ref(), auth_filter) {
+            Ok(index) => index,
+            Err(index_scheduler::Error::IndexNotFound(_)) => continue,
+            Err(err) => {
+                let mut err = ResponseError::from(err);
+                err.message =
+                    format!("When trying to open an index for building profiles: {}", err.message);
+                return Err(err);
+            }
+        };
+        let rtxn = index.read_txn()?;
+
         let ids: Vec<_> =
             order.ids.iter().map(|(id, _)| serde_json::Value::String(id.to_string())).collect();
-        let index = index_scheduler
-            .user_index(index_uid.as_ref(), auth_filter)
-            .map_err(ResponseError::from)
-            .map_err(|mut e| {
-                e.message =
-                    format!("When trying to open an index for building profiles: {}", e.message);
-                e
-            })?;
-        let rtxn = index.read_txn()?;
 
         let query = PreprocessedQuery {
             query: BrowseQueryWithIndex {

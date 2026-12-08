@@ -18,7 +18,7 @@ pub use enterprise_edition::{
 mod body;
 mod error;
 
-pub use body::Body;
+pub use body::{Body, EmptyBody, FixedBody};
 pub use error::{ProxyError, ReqwestErrorWithoutUrl};
 
 pub trait Endpoint {

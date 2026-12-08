@@ -99,7 +99,7 @@ pub struct EventIngestionStats {
         })),
     ),
 )]
-async fn post_event(
+pub(in crate::routes) async fn post_event(
     index_scheduler: GuardedData<ActionPolicy<{ actions::SEARCH }>, Data<IndexScheduler>>,
     event_producer: Data<EventProducer>,
     body: AwebJson<Event, DeserrJsonError>,
