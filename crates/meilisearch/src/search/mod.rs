@@ -45,6 +45,7 @@ use serde_json::{json, Value};
 mod mod_test;
 use utoipa::ToSchema;
 use uuid::Uuid;
+use wip::WipOptionExt as _;
 
 use crate::documents_retrieval::hydrate_documents;
 use crate::error::MeilisearchHttpError;
@@ -1335,7 +1336,8 @@ impl VisitFacetValues for SearchHit {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(untagged)]
 pub enum FacetValue {
     Normalized(String),
     Number(serde_json::Number),
@@ -1830,6 +1832,7 @@ pub struct SearchParams {
     pub features: RoFeatures,
     pub request_uid: Uuid,
     pub include_metadata: bool,
+    pub user_id: Option<String>,
 }
 
 pub fn perform_search(
@@ -1847,6 +1850,7 @@ pub fn perform_search(
         features,
         request_uid,
         include_metadata,
+        user_id,
     } = params;
     let before_search = time::OffsetDateTime::now_utc();
     let index_uid_for_metadata = index_uid.clone();
@@ -1899,6 +1903,13 @@ pub fn perform_search(
             index_scheduler.dsr_fuel(),
             rule_preview.as_ref(),
         );
+    }
+
+    let profiles;
+    if let Some(profile_id) = user_id.as_deref() {
+        profiles = index_scheduler.profiles(params.features, "").ok().unwrap_wip().unwrap_wip();
+
+        search.profile(profile_id, profiles.as_view());
     }
 
     let (

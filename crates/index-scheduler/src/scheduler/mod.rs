@@ -49,6 +49,8 @@ pub struct Scheduler {
     /// Send signals to wake up the listening part and react to tasks changes.
     pub waker: tokio::sync::broadcast::Sender<ModifiedTasks>,
 
+    event_notifier: std::sync::Arc<tokio::sync::Notify>,
+
     /// Whether auto-batching is enabled or not.
     pub(crate) autobatching_enabled: bool,
 
@@ -98,6 +100,7 @@ impl Scheduler {
             embedding_cache_cap: self.embedding_cache_cap,
             s3_snapshot_options: self.s3_snapshot_options.clone(),
             ip_policy: self.ip_policy.clone(),
+            event_notifier: self.event_notifier.clone(),
         }
     }
 
@@ -147,7 +150,18 @@ impl Scheduler {
             embedding_cache_cap: *embedding_cache_cap,
             ip_policy: ip_policy.clone(),
             s3_snapshot_options: indexer_config.s3_snapshot_options.clone(),
+            event_notifier: Default::default(),
         }
+    }
+
+    /// Notify that events can be flushed.
+    pub fn notify_events(&self) {
+        self.event_notifier.notify_one();
+    }
+
+    /// A future that resolves after the next call to `notify_events`.
+    pub fn next_event_notification(&self) -> tokio::sync::futures::Notified<'_> {
+        self.event_notifier.notified()
     }
 }
 
@@ -186,6 +200,8 @@ impl IndexScheduler {
             Some(batch) => batch,
             None => {
                 *self.processing_tasks.write().unwrap() = previous_processing_batch;
+                // we have time to flush events
+                self.scheduler.notify_events();
                 return Ok(TickOutcome::WaitForSignal);
             }
         };

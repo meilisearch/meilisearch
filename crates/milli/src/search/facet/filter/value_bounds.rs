@@ -101,11 +101,11 @@ pub fn evaluate_equal(
         FacetGroupKeyCodec<crate::heed_codec::StrRefCodec>,
         FacetGroupValueCodec,
     >,
-    normalized: String,
+    normalized: &str,
     number: Option<f64>,
 ) -> Result<RoaringBitmap, Error> {
     let string_docids = strings_db
-        .get(rtxn, &FacetGroupKey { field_id, level: 0, left_bound: &normalized })?
+        .get(rtxn, &FacetGroupKey { field_id, level: 0, left_bound: normalized })?
         .map(|v| v.bitmap)
         .unwrap_or_default();
     let number_docids = match number {

@@ -15,12 +15,14 @@ use is_terminal::IsTerminal;
 use meilisearch::analytics::Analytics;
 use meilisearch::option::LogMode;
 use meilisearch::personalization::PersonalizationService;
+use meilisearch::routes::events::{event_flushing_task, event_notify_timer};
 use meilisearch::search_queue::SearchQueue;
 use meilisearch::{
     analytics, create_app, setup_meilisearch, LogRouteHandle, LogRouteType, LogStderrHandle,
     LogStderrType, Opt, ServicesData, SubscriberForSecondLayer,
 };
 use meilisearch_auth::{generate_master_key, AuthController, MASTER_KEY_MIN_SIZE};
+use meilisearch_types::events::EventProducer;
 use termcolor::{Color, ColorChoice, ColorSpec, StandardStream, WriteColor};
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::layer::SubscriberExt as _;
@@ -178,6 +180,12 @@ async fn run_http(
     let (logs_route_handle, logs_stderr_handle) = logs;
     let logs_route_handle = Data::new(logs_route_handle);
     let logs_stderr_handle = Data::new(logs_stderr_handle);
+    let event_producer = Data::new(EventProducer::empty());
+
+    let _event_flusher =
+        tokio::spawn(event_flushing_task(index_scheduler.clone(), event_producer.clone()));
+
+    let _event_notify_timer = tokio::spawn(event_notify_timer(index_scheduler.clone()));
 
     let services = ServicesData {
         index_scheduler,
@@ -187,6 +195,7 @@ async fn run_http(
         logs_route_handle,
         logs_stderr_handle,
         analytics,
+        event_producer,
     };
 
     let http_server =

@@ -12,6 +12,7 @@ use meilisearch_types::settings::Unchecked;
 use meilisearch_types::tasks::network::{DbTaskNetwork, NetworkTopologyChange};
 use meilisearch_types::tasks::{
     Details, DsrUpdate, ExportIndexSettings, IndexSwap, KindWithContent, Status, Task, TaskId,
+    VerbUpdate,
 };
 use meilisearch_types::InstanceUid;
 use roaring::RoaringBitmap;
@@ -168,6 +169,10 @@ pub enum KindDump {
     NetworkTopologyChange(NetworkTopologyChange),
     DsrUpdate(DsrUpdate),
     DsrClear,
+    ProfileUpdate {
+        event_count: u64,
+    },
+    VerbUpdate(VerbUpdate),
 }
 
 impl From<Task> for TaskDump {
@@ -193,6 +198,9 @@ impl From<Task> for TaskDump {
 impl From<KindWithContent> for KindDump {
     fn from(kind: KindWithContent) -> Self {
         match kind {
+            KindWithContent::ProfileUpdate { event_count, .. } => {
+                KindDump::ProfileUpdate { event_count }
+            }
             KindWithContent::DocumentAdditionOrUpdate {
                 primary_key,
                 method,
@@ -259,6 +267,7 @@ impl From<KindWithContent> for KindDump {
             }
             KindWithContent::DsrUpdate(update) => KindDump::DsrUpdate(update),
             KindWithContent::DsrClear => KindDump::DsrClear,
+            KindWithContent::VerbUpdate(update) => KindDump::VerbUpdate(update),
         }
     }
 }

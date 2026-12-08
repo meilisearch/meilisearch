@@ -90,6 +90,8 @@ impl<'a> DynamicSearchRules<'a> {
                 | KindWithContent::Export { .. }
                 | KindWithContent::UpgradeDatabase { .. }
                 | KindWithContent::IndexCompaction { .. }
+                | KindWithContent::VerbUpdate(_)
+                | KindWithContent::ProfileUpdate { .. }
                 | KindWithContent::NetworkTopologyChange(_) => {
                     tracing::error!("ignoring unexpected kind for task {task_id}");
                     continue;
@@ -193,6 +195,8 @@ impl<'a> DynamicSearchRules<'a> {
                 | KindWithContent::Export { .. }
                 | KindWithContent::UpgradeDatabase { .. }
                 | KindWithContent::IndexCompaction { .. }
+                | KindWithContent::VerbUpdate(_)
+                | KindWithContent::ProfileUpdate { .. }
                 | KindWithContent::NetworkTopologyChange(_) => {
                     tracing::error!("ignoring unexpected kind for task {task_id}");
                     continue;

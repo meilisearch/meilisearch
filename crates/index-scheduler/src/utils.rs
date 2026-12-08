@@ -361,8 +361,10 @@ pub fn swap_index_uid_in_task(task: &mut Task, swap: (&str, &str)) {
         | K::Export { .. }
         | K::UpgradeDatabase { .. }
         | K::NetworkTopologyChange(_)
-        | K::DsrUpdate { .. }
+        | K::DsrUpdate(_)
         | K::DsrClear
+        | K::ProfileUpdate { .. }
+        | K::VerbUpdate(_)
         | K::SnapshotCreation => (),
     };
     if let Some(Details::IndexSwap { swaps }) = &mut task.details {
@@ -709,6 +711,9 @@ impl crate::IndexScheduler {
                     }
                     Details::DsrUpdate { .. } => {
                         assert_eq!(kind.as_kind(), Kind::DsrUpdate);
+                    }
+                    Details::VerbUpdate(_) => {
+                        assert_eq!(kind.as_kind(), Kind::VerbUpdate);
                     }
                 }
             }
