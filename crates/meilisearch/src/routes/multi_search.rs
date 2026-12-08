@@ -20,7 +20,7 @@ use crate::error::MeilisearchHttpError;
 use crate::extractors::authentication::policies::ActionPolicy;
 use crate::extractors::authentication::GuardedData;
 use crate::personalization::PersonalizationService;
-use crate::routes::parse_include_metadata_header;
+use crate::routes::{parse_include_metadata_header, parse_ms_user_id_header};
 use crate::search::federated::types::PreprocessedQuery;
 use crate::search::federated::NetworkPartitioner;
 use crate::search::proxy::{PROXY_SEARCH_HEADER, PROXY_SEARCH_HEADER_VALUE};
@@ -182,11 +182,13 @@ pub async fn multi_search_with_post(
             .is_some_and(|value| value.as_bytes() == PROXY_SEARCH_HEADER_VALUE.as_bytes());
 
         let include_metadata = parse_include_metadata_header(&req);
+        let user_id = parse_ms_user_id_header(&req).map(ToString::to_string);
         let document_retrieval = DocumentSearch::new(
             std::sync::Arc::clone(&personalization_service),
             is_proxy,
             include_metadata,
             request_uid,
+            user_id,
         );
 
         let search_results = match federation {
@@ -337,6 +339,7 @@ pub async fn legacy_multi_search_with_post(
     })?;
 
     let include_metadata = parse_include_metadata_header(&req);
+    let user_id = parse_ms_user_id_header(&req).map(ToString::to_string);
     let response = match federation {
         Some(federation) => {
             let search_result = perform_federated_search(
@@ -350,6 +353,7 @@ pub async fn legacy_multi_search_with_post(
                 is_proxy,
                 request_uid,
                 include_metadata,
+                user_id,
                 ShowFederationInfo::Always,
                 &personalization_service,
                 &progress,
@@ -407,6 +411,7 @@ pub async fn legacy_multi_search_with_post(
                         index_uid.clone(),
                         request_uid,
                         include_metadata,
+                        user_id.clone(),
                         &progress,
                         &auth_filter,
                         &personalization_service,

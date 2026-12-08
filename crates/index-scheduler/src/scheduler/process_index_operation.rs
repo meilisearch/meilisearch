@@ -6,10 +6,14 @@ use bumpalo::Bump;
 use meilisearch_types::dynamic_search_rules::{DynamicSearchRule, RuleUid};
 use meilisearch_types::error::Code;
 use meilisearch_types::heed::RwTxn;
-use meilisearch_types::index_uid::DsrIndex;
+use meilisearch_types::index_uid::{DsrIndex, PersonalizationIndex};
 use meilisearch_types::milli::documents::PrimaryKey;
 use meilisearch_types::milli::dynamic_search_rules::{
     fields as dsr_fields, DynamicSearchRulesView,
+};
+use meilisearch_types::milli::personalization::{
+    EventView, FacetValue, ProfileUid, SerializableProfile, SerializableScaleTarget,
+    SerializableVerbRule, VerbUid,
 };
 use meilisearch_types::milli::progress::{EmbedderStats, Progress};
 use meilisearch_types::milli::update::new::indexer::{
@@ -23,9 +27,10 @@ use meilisearch_types::milli::{
 };
 use meilisearch_types::network::Network;
 use meilisearch_types::settings::{apply_settings_to_builder, Settings, TypoSettings};
-use meilisearch_types::tasks::{Details, DsrUpdate, KindWithContent, Status, Task};
+use meilisearch_types::tasks::{Details, DsrUpdate, KindWithContent, Status, Task, VerbUpdate};
 use meilisearch_types::Index;
 use roaring::RoaringBitmap;
+use time::OffsetDateTime;
 
 use super::create_batch::{DocumentOperation, IndexOperation};
 use crate::filter::parse_local_index_filter;
@@ -838,6 +843,440 @@ impl IndexScheduler {
 
         Ok((tasks, congestion))
     }
+
+    pub(crate) fn apply_profile_settings<'i>(
+        &self,
+        index_wtxn: &mut RwTxn<'i>,
+        index: &'i Index,
+        progress: &Progress,
+        must_stop_processing: &MustStopProcessing,
+        embedder_stats: Arc<EmbedderStats>,
+    ) -> Result<Option<ChannelCongestion>> {
+        progress.update_progress(SettingsProgress::RetrievingAndMergingTheSettings);
+        let indexer_config = self.indexer_config();
+        let mut builder = milli::update::Settings::new(index_wtxn, index, indexer_config);
+
+        let checked_settings = Settings {
+            displayed_attributes: Setting::Set(vec![]).into(),
+            searchable_attributes: Setting::Set(vec![]).into(),
+            filterable_attributes: Setting::Set(vec![eq_attr_pattern(
+                milli::personalization::CommonDocumentFields::fields().type_.into(),
+            )]),
+            word_position: Setting::NotSet,
+            sortable_attributes: Setting::NotSet,
+            foreign_keys: Setting::NotSet,
+            ranking_rules: Setting::NotSet,
+            stop_words: Setting::NotSet,
+            non_separator_tokens: Setting::NotSet,
+            separator_tokens: Setting::NotSet,
+            dictionary: Setting::NotSet,
+            synonyms: Setting::NotSet,
+            distinct_attribute: Setting::NotSet,
+            proximity_precision: Setting::Set(
+                meilisearch_types::settings::ProximityPrecisionView::ByAttribute,
+            ),
+            typo_tolerance: Setting::Set(TypoSettings {
+                enabled: Setting::Set(false),
+                min_word_size_for_typos: Setting::NotSet,
+                disable_on_words: Setting::NotSet,
+                disable_on_attributes: Setting::NotSet,
+                disable_on_numbers: Setting::Set(true),
+            }),
+            faceting: Setting::NotSet,
+            pagination: Setting::NotSet,
+            embedders: Setting::NotSet,
+            search_cutoff_ms: Setting::NotSet,
+            localized_attributes: Setting::NotSet,
+            facet_search: Setting::Set(false),
+            prefix_search: Setting::Set(
+                meilisearch_types::settings::PrefixSearchSettings::Disabled,
+            ),
+            chat: Setting::NotSet,
+            _kind: std::marker::PhantomData,
+        };
+        apply_settings_to_builder(&checked_settings, &mut builder);
+
+        progress.update_progress(SettingsProgress::ApplyTheSettings);
+        let congestion = builder
+            .execute(must_stop_processing, progress, self.ip_policy(), embedder_stats)
+            .map_err(|err| Error::from_milli(err, None))?;
+        Ok(congestion)
+    }
+
+    pub(crate) fn apply_profile_update<'i>(
+        &self,
+        index_wtxn: &mut RwTxn<'i>,
+        index: &'i Index,
+        updates: &'i [uuid::Uuid],
+        embedder_stats: Arc<EmbedderStats>,
+        mut tasks: Vec<Task>,
+        progress: &Progress,
+    ) -> Result<(Vec<Task>, Option<ChannelCongestion>)> {
+        let indexer_alloc = Bump::new();
+        let from_milli = |err| {
+            Error::from_milli(err, Some(PersonalizationIndex::personalization_uid().to_owned()))
+        };
+        let started_processing_at = std::time::Instant::now();
+
+        progress.update_progress(DocumentOperationProgress::RetrievingConfig);
+        let must_stop_processing = self.scheduler.must_stop_processing.clone();
+
+        let rtxn = index.read_txn()?;
+        let db_fields_ids_map = index.fields_ids_map(&rtxn)?;
+        let mut new_fields_ids_map = db_fields_ids_map.clone();
+
+        // temp allocator only used to store the events per user before writing the merged event logs in indexer_alloc
+        let profile_alloc = Bump::new();
+
+        let view =
+            milli::personalization::PersonalizationView::new(index, &rtxn, &db_fields_ids_map);
+
+        let verbs = view.verbs().map_err(from_milli)?;
+        if verbs.is_empty() {
+            tracing::debug!("Did not create profiles because no verbs are configured");
+
+            for task in &mut tasks {
+                task.status = Status::Succeeded;
+            }
+            return Ok((tasks, None));
+        }
+
+        let mut verb_facets = BTreeMap::<VerbUid, BTreeMap<&str, u16>>::new();
+        for verb in verbs.iter() {
+            let verb = verb.map_err(from_milli)?;
+
+            let verb_id = verb.verb(&indexer_alloc).map_err(from_milli)?;
+            let facets = verb_facets.entry(verb_id).or_default();
+            verb.try_visit_object_fields(&indexer_alloc, |object_field| {
+                let field = object_field.object_field();
+                facets.insert(
+                    field,
+                    object_field.log_count()?.unwrap_or(FACET_LOG_LIMIT as u64) as u16,
+                );
+                Ok(())
+            })
+            .map_err(from_milli)?;
+        }
+
+        let mut content_files = Vec::new();
+        let mut profile_payloads = BTreeMap::<ProfileUid, EventLogs>::new();
+
+        for update in updates.iter() {
+            let content_file = self.queue.file_store.get_update(*update)?;
+            let mmap = unsafe { memmap2::Mmap::map(&content_file)? };
+            content_files.push(mmap);
+        }
+
+        let mut last_updated_at = None;
+        for (update, task) in content_files.iter().zip(tasks.iter()) {
+            let last_updated_at = last_updated_at.get_or_insert(task.enqueued_at);
+            if *last_updated_at < task.enqueued_at {
+                *last_updated_at = task.enqueued_at;
+            }
+            #[cfg(unix)]
+            update.advise(memmap2::Advice::Sequential)?;
+            for event in milli::personalization::iter_event_payload(update, &profile_alloc) {
+                let event = event.map_err(from_milli)?;
+
+                push_event_to_logs(
+                    event,
+                    &profile_alloc,
+                    &mut profile_payloads,
+                    &verb_facets,
+                    task.enqueued_at,
+                )
+                .map_err(|err| milli::UserError::SerdeJson(err).into())
+                .map_err(from_milli)?;
+            }
+        }
+
+        let Some(last_updated_at) = last_updated_at else {
+            return Ok((vec![], None));
+        };
+
+        let mut indexer = IndexOperations::new();
+        let mut doc_alloc = Bump::new();
+
+        for (profile_id, mut event_logs) in profile_payloads {
+            doc_alloc.reset();
+            let profile = view.profile(profile_id).map_err(from_milli)?;
+
+            if let Some(profile_from_db) = profile {
+                profile_from_db
+                    .try_visit_verbs(&doc_alloc, |verb_from_db| {
+                        let Some(facets) = verb_facets.get(&verb_from_db.verb()?) else {
+                            // verb is no longer a PSR, dropping
+                            return Ok(());
+                        };
+                        let verb_from_payload = event_logs
+                            .verbs
+                            .entry(verb_from_db.verb()?)
+                            .or_insert(VerbLog { log_count: 0, facets: Default::default() });
+                        verb_from_db.try_visit_facets(&doc_alloc, |facet_from_db| {
+                            let Some(max_log_count) = facets.get(facet_from_db.facet()) else {
+                                // facet value is no longer collected by the PSR, dropping
+                                return Ok(());
+                            };
+
+                            let facet_from_payload =
+                                verb_from_payload.facets.entry(facet_from_db.facet()).or_default();
+
+                            facet_from_db.try_visit_log(&doc_alloc, |facet_value_from_db| {
+                                let value = facet_value_from_db.value(&doc_alloc)?;
+                                match facet_from_payload.entry(value) {
+                                    hashbrown::hash_map::Entry::Occupied(mut entry) => {
+                                        let count = &mut entry.get_mut().count;
+                                        *count = count.saturating_add(1);
+                                    }
+                                    hashbrown::hash_map::Entry::Vacant(entry) => {
+                                        if verb_from_payload.log_count >= *max_log_count {
+                                            return Ok(());
+                                        }
+                                        let last_updated_at =
+                                            facet_value_from_db.last_updated_at()?;
+                                        entry.insert(FacetLog { count: 1, last_updated_at });
+                                    }
+                                }
+                                Ok(())
+                            })?;
+                            Ok(())
+                        })?;
+                        Ok(())
+                    })
+                    .map_err(from_milli)?;
+            }
+
+            let mut new_profile = SerializableProfile::new(profile_id, last_updated_at);
+            for (verb, verb_log) in event_logs.verbs {
+                let new_verb_log = new_profile.verb_entry(verb);
+                for (facet, facet_log) in verb_log.facets {
+                    new_verb_log.add_facet_values(
+                        facet,
+                        facet_log.into_iter().map(|(k, v)| (k, v.count, v.last_updated_at)),
+                    );
+                }
+            }
+
+            let mut vec = bumpalo::collections::Vec::new_in(&indexer_alloc);
+            // unwrap: vec writing cannot fail + profile always serializable
+            serde_json::to_writer(&mut vec, &new_profile).unwrap();
+            let vec = vec.into_bump_slice();
+            indexer.push_raw_operation(Payload::Update {
+                payload: vec,
+                on_missing_document: milli::update::MissingDocumentPolicy::Create,
+            });
+        }
+
+        drop(profile_alloc);
+
+        let indexer_config = self.indexer_config();
+        let pool = &indexer_config.thread_pool();
+
+        progress.update_progress(DocumentOperationProgress::ComputingDocumentChanges);
+
+        let (document_changes, operation_stats, primary_key) = indexer
+            .into_changes(
+                &indexer_alloc,
+                index,
+                &rtxn,
+                Some(dsr_fields::UID),
+                &mut new_fields_ids_map,
+                &must_stop_processing,
+                progress.clone(),
+                // no sharding for the DSR index: DSR rules are fully replicated on all remotes
+                None,
+            )
+            .map_err(from_milli)?;
+
+        progress.update_progress(DocumentOperationProgress::ReadingPayloadStats);
+        let mut candidates_count = 0;
+
+        for stats in operation_stats {
+            candidates_count += stats.document_count;
+            if let Some(error) = stats.error {
+                return Err(from_milli(error.into()));
+            }
+        }
+
+        for task in &mut tasks {
+            task.status = Status::Succeeded;
+        }
+
+        progress.update_progress(DocumentOperationProgress::Indexing);
+        let mut congestion = None;
+        let embedders = RuntimeEmbedders::default();
+        if tasks.iter().any(|res| res.error.is_none()) {
+            congestion = Some(
+                indexer::index(
+                    index_wtxn,
+                    index,
+                    pool,
+                    indexer_config.grenad_parameters(),
+                    &db_fields_ids_map,
+                    new_fields_ids_map,
+                    primary_key,
+                    &document_changes,
+                    embedders,
+                    &must_stop_processing,
+                    progress,
+                    self.ip_policy(),
+                    &embedder_stats,
+                    indexer_config.embedder_failure_modes(),
+                )
+                .map_err(from_milli)?,
+            );
+
+            let addition = DocumentAdditionResult {
+                indexed_documents: candidates_count,
+                number_of_documents: index.number_of_documents(index_wtxn).map_err(from_milli)?,
+            };
+
+            tracing::info!(indexing_result = ?addition, processed_in = ?started_processing_at.elapsed(), "Profile update done");
+        }
+
+        Ok((tasks, congestion))
+    }
+
+    pub(crate) fn apply_verb_update<'i>(
+        &self,
+        index_wtxn: &mut RwTxn<'i>,
+        index: &'i Index,
+        embedder_stats: Arc<EmbedderStats>,
+        mut tasks: Vec<Task>,
+        progress: &Progress,
+    ) -> Result<(Vec<Task>, Option<ChannelCongestion>)> {
+        let indexer_alloc = Bump::new();
+        let from_milli = |err| {
+            Error::from_milli(err, Some(PersonalizationIndex::personalization_uid().to_owned()))
+        };
+        let started_processing_at = std::time::Instant::now();
+
+        progress.update_progress(DocumentOperationProgress::RetrievingConfig);
+        let must_stop_processing = self.scheduler.must_stop_processing.clone();
+
+        let rtxn = index.read_txn()?;
+        let db_fields_ids_map = index.fields_ids_map(&rtxn)?;
+        let mut new_fields_ids_map = db_fields_ids_map.clone();
+
+        let mut verb_payloads = BTreeMap::<&String, &VerbUpdate>::new();
+
+        for task in tasks.iter() {
+            let KindWithContent::VerbUpdate(update) = &task.kind else {
+                tracing::error!("wrong update kind for task with id {}, skipping", task.uid);
+                continue;
+            };
+
+            match update {
+                VerbUpdate::CreateOrUpdate { rule_id, update: _ }
+                | VerbUpdate::Deletion(rule_id) => {
+                    verb_payloads.insert(rule_id, update);
+                }
+            }
+        }
+
+        let mut indexer = IndexOperations::new();
+
+        for (_, payload) in verb_payloads {
+            match payload {
+                VerbUpdate::CreateOrUpdate { rule_id, update } => {
+                    let mut object_fields = BTreeMap::new();
+                    for (object_field_name, object_field) in &update.object_fields {
+                        let scale_target = SerializableScaleTarget {
+                            weights: &object_field.weights,
+                            index_uid: object_field.index_uid.as_deref(),
+                            target_facet: object_field.target_facet.as_deref(),
+                            log_count: object_field.log_count,
+                        };
+                        object_fields.insert(object_field_name.as_str(), scale_target);
+                    }
+                    let verb = VerbUid::new_in(rule_id, &indexer_alloc);
+                    let verb_rule = SerializableVerbRule { verb, object_fields };
+
+                    let mut vec = bumpalo::collections::Vec::new_in(&indexer_alloc);
+                    // unwrap: vec writing cannot fail + dynamic search rule always serializable
+                    serde_json::to_writer(&mut vec, &verb_rule).unwrap();
+                    let vec = vec.into_bump_slice();
+                    indexer.push_raw_operation(Payload::Replace {
+                        payload: vec,
+                        on_missing_document: milli::update::MissingDocumentPolicy::Create,
+                    });
+                }
+                VerbUpdate::Deletion(rule_id) => {
+                    let to_delete = VerbUid::new_in(rule_id, &indexer_alloc);
+                    let mut vec = bumpalo::collections::Vec::new_in(&indexer_alloc);
+                    vec.push(to_delete.to_prefixed_str());
+                    let vec = vec.into_bump_slice();
+                    indexer.push_raw_operation(Payload::DeletionByExternalIds(vec));
+                }
+            }
+        }
+
+        let indexer_config = self.indexer_config();
+        let pool = &indexer_config.thread_pool();
+
+        progress.update_progress(DocumentOperationProgress::ComputingDocumentChanges);
+
+        let (document_changes, operation_stats, primary_key) = indexer
+            .into_changes(
+                &indexer_alloc,
+                index,
+                &rtxn,
+                Some(dsr_fields::UID),
+                &mut new_fields_ids_map,
+                &must_stop_processing,
+                progress.clone(),
+                // no sharding for the DSR index: DSR rules are fully replicated on all remotes
+                None,
+            )
+            .map_err(from_milli)?;
+
+        progress.update_progress(DocumentOperationProgress::ReadingPayloadStats);
+        let mut candidates_count = 0;
+        for stats in operation_stats {
+            candidates_count += stats.document_count;
+            if let Some(error) = stats.error {
+                return Err(from_milli(error.into()));
+            }
+        }
+
+        for task in &mut tasks {
+            task.status = Status::Succeeded;
+        }
+
+        progress.update_progress(DocumentOperationProgress::Indexing);
+        let mut congestion = None;
+        let embedders = RuntimeEmbedders::default();
+        if tasks.iter().any(|res| res.error.is_none()) {
+            congestion = Some(
+                indexer::index(
+                    index_wtxn,
+                    index,
+                    pool,
+                    indexer_config.grenad_parameters(),
+                    &db_fields_ids_map,
+                    new_fields_ids_map,
+                    primary_key,
+                    &document_changes,
+                    embedders,
+                    &must_stop_processing,
+                    progress,
+                    self.ip_policy(),
+                    &embedder_stats,
+                    indexer_config.embedder_failure_modes(),
+                )
+                .map_err(from_milli)?,
+            );
+
+            let addition = DocumentAdditionResult {
+                indexed_documents: candidates_count,
+                number_of_documents: index.number_of_documents(index_wtxn).map_err(from_milli)?,
+            };
+
+            tracing::info!(indexing_result = ?addition, processed_in = ?started_processing_at.elapsed(), "Verb update done");
+        }
+
+        Ok((tasks, congestion))
+    }
 }
 
 fn eq_attr_pattern(pattern: String) -> FilterableAttributesRule {
@@ -859,3 +1298,80 @@ fn cmp_attr_pattern(pattern: String) -> FilterableAttributesRule {
         },
     })
 }
+
+fn push_event_to_logs<'de, 'a: 'de>(
+    event: EventView<'de>,
+    alloc: &'a Bump,
+    profile_payloads: &mut BTreeMap<ProfileUid<'de>, EventLogs<'de>>,
+    verb_facets: &BTreeMap<VerbUid<'de>, BTreeMap<&'de str, u16>>,
+    last_updated_at: OffsetDateTime,
+) -> Result<(), serde_json::Error> {
+    let subject = event.subject(&alloc)?;
+    let entry = profile_payloads.entry(subject).or_default();
+
+    let verb = event.verb(&alloc)?;
+
+    let Some(facets) = verb_facets.get(&verb) else {
+        // verb not found, leaving
+        return Ok(());
+    };
+
+    let verb_log = entry.verbs.entry(verb).or_default();
+
+    let visit_objects = |name, value| {
+        let Some(log_count) = facets.get(name) else { return Ok(()) };
+        if verb_log.log_count > *log_count {
+            return Ok(());
+        }
+        let facet_entry = verb_log.facets.entry(name).or_default();
+
+        // either the value was normalized at event persistance time, or it is meant to be an id and shoudln't be normalized
+        // either way, treat it as normalized.
+
+        let value = match FacetValue::from_raw_normalized_or_id(value, alloc) {
+            Some(value) => value,
+            None => {
+                tracing::warn!(
+                    "ignoring invalid facet value `{}`. Expected a number of a string",
+                    value.get()
+                );
+                return Ok(());
+            }
+        };
+
+        let facet_log = facet_entry.entry(value).or_insert_with(|| {
+            verb_log.log_count += 1;
+            FacetLog { count: 0, last_updated_at }
+        });
+        facet_log.count += 1;
+        if last_updated_at > facet_log.last_updated_at {
+            facet_log.last_updated_at = last_updated_at;
+        }
+        Ok(())
+    };
+
+    event.try_visit_objects(&alloc, visit_objects)?;
+
+    Ok(())
+}
+
+#[derive(Default)]
+struct EventLogs<'a> {
+    verbs: hashbrown::HashMap<VerbUid<'a>, VerbLog<'a>>,
+}
+
+#[derive(Default)]
+struct VerbLog<'a> {
+    log_count: u16,
+    facets: hashbrown::HashMap<&'a str, hashbrown::HashMap<FacetValue<'a>, FacetLog>>,
+}
+
+struct FacetLog {
+    count: u16,
+    last_updated_at: OffsetDateTime,
+}
+
+/// max number of verb -> (facet, value) relations per user profile.
+///
+/// older relations are dropped first on overflow
+const FACET_LOG_LIMIT: u16 = 100;

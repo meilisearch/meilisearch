@@ -1028,7 +1028,7 @@ async fn retrieve_documents_federated(
 
     //remote
     let remote_retrieve_documents =
-        RemoteRetrieveDocuments::start(network_partitioner, params, remote_queries, progress)
+        RemoteRetrieveDocuments::start(network_partitioner, &params, remote_queries, progress)
             .await?;
 
     // Perform local search

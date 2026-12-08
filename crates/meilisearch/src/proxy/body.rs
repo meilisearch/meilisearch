@@ -13,7 +13,10 @@ where
     None,
 }
 
-impl Body<(), fn(&str, &Remote, &mut ())> {
+pub type FixedBody<T> = Body<T, fn(&str, &Remote, &mut T)>;
+pub type EmptyBody = FixedBody<()>;
+
+impl EmptyBody {
     pub fn with_ndjson_payload(file: File) -> Self {
         Self::NdJsonPayload(file)
     }
@@ -23,7 +26,7 @@ impl Body<(), fn(&str, &Remote, &mut ())> {
     }
 }
 
-impl<T> Body<T, fn(&str, &Remote, &mut T)>
+impl<T> FixedBody<T>
 where
     T: serde::Serialize,
 {

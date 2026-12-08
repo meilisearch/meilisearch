@@ -30,6 +30,7 @@ use meilisearch_types::Document;
 use roaring::RoaringBitmap;
 use tokio::task::JoinHandle;
 use uuid::Uuid;
+use wip::WipOptionExt;
 
 use super::super::ranking_rules::{self, RankingRules};
 use super::super::{
@@ -69,6 +70,7 @@ pub async fn perform_federated_search(
     is_proxy: bool,
     request_uid: Uuid,
     include_metadata: bool,
+    user_id: Option<String>,
     show_federation_info: ShowFederationInfo,
     personalization_service: &PersonalizationService,
     progress: &Progress,
@@ -148,6 +150,7 @@ pub async fn perform_federated_search(
         has_remote: partitioned_queries.has_remote,
         is_exhaustive: federation.is_exhaustive(),
         required_hit_count,
+        user_id,
     };
     let mut search_by_index = SearchByIndex::new(
         federation,
@@ -1317,6 +1320,7 @@ struct SearchByIndexParams {
     features: RoFeatures,
     is_proxy: bool,
     has_remote: bool,
+    user_id: Option<String>,
 }
 
 struct SearchByIndex {
@@ -1573,6 +1577,18 @@ impl SearchByIndex {
                         params.index_scheduler.dsr_fuel(),
                         rule_preview.as_ref(),
                     );
+                }
+
+                let profiles;
+                if let Some(profile_id) = params.user_id.as_deref() {
+                    profiles = params
+                        .index_scheduler
+                        .personalization(params.features, "")
+                        .ok()
+                        .unwrap_wip()
+                        .unwrap_wip();
+
+                    search.personalization(profile_id, profiles.as_view());
                 }
 
                 if let Some(distinct) = self.federation.distinct.as_deref() {

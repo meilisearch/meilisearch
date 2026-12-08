@@ -337,6 +337,9 @@ fn snapshot_details(d: &Details) -> String {
         Details::DsrUpdate(update) => {
             format!("{{ update: {update:?} }}")
         }
+        Details::VerbUpdate(update)=>{
+            format!("{{ update: {update:?} }}")
+        }
     }
 }
 

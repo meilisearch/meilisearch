@@ -309,6 +309,7 @@ impl Search<'_> {
             locales: self.locales.clone(),
             progress: self.progress,
             dynamic_search_rules: self.dynamic_search_rules,
+            personalization: self.personalization,
             candidates: self.candidates,
         };
 

@@ -403,9 +403,9 @@ dependencies = [
 
 [[package]]
 name = "arc-swap"
-version = "1.9.1"
+version = "1.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6a3a1fd6f75306b68087b831f025c712524bcb19aad54e557b1129cfa0a2b207"
+checksum = "84a22b5d51209f6de83d37a0b33d320acb8da88823e42a94c075140708f032a5"
 dependencies = [
  "rustversion",
 ]
@@ -731,6 +731,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "boxcar"
+version = "0.2.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "36f64beae40a84da1b4b26ff2761a5b895c12adc41dc25aaee1c4f2bbfe97a6e"
+
+[[package]]
 name = "brotli"
 version = "8.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -784,8 +790,7 @@ dependencies = [
 [[package]]
 name = "bumparaw-collections"
 version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "70f48c7abe7cdda75e2cb117056d266560af98f750a8ea519ba1718178e512cb"
+source = "git+https://github.com/meilisearch/bumparaw-collections/?branch=raw_value_ext#6de7d1827d2fe5d07a42563118937f49432e9c96"
 dependencies = [
  "allocator-api2",
  "bitpacking",
@@ -3426,6 +3431,7 @@ dependencies = [
  "backoff",
  "big_s",
  "bumpalo",
+ "bumparaw-collections",
  "byte-unit",
  "bytes",
  "convert_case 0.9.0",
@@ -3439,6 +3445,7 @@ dependencies = [
  "http-client",
  "indexmap",
  "insta",
+ "itertools 0.15.0",
  "maplit",
  "meili-snap",
  "meilisearch-auth",
@@ -3457,6 +3464,7 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+ "wip",
 ]
 
 [[package]]
@@ -3587,6 +3595,15 @@ name = "itertools"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2b192c782037fadd9cfa75548310488aabdbf3d2da73885b31bd0abd03351285"
+dependencies = [
+ "either",
+]
+
+[[package]]
+name = "itertools"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8b4baf93f58d4425749ca49a51c50ebab072c5df6994d08fed93541c331481dc"
 dependencies = [
  "either",
 ]
@@ -4195,6 +4212,7 @@ dependencies = [
  "utoipa",
  "utoipa-scalar",
  "uuid",
+ "wip",
  "wiremock",
  "yaup",
  "zip 6.0.0",
@@ -4225,7 +4243,9 @@ version = "1.60.0"
 dependencies = [
  "actix-web",
  "anyhow",
+ "arc-swap",
  "base64 0.22.1",
+ "boxcar",
  "bumpalo",
  "bumparaw-collections",
  "byte-unit",
@@ -4256,6 +4276,7 @@ dependencies = [
  "urlencoding",
  "utoipa",
  "uuid",
+ "wip",
 ]
 
 [[package]]
@@ -4373,6 +4394,7 @@ dependencies = [
  "url",
  "utoipa",
  "uuid",
+ "wip",
  "zerometry",
 ]
 
@@ -8378,6 +8400,12 @@ checksum = "0592e1c9d151f854e6fd382574c3a0855250e1d9b2f99d9281c6e6391af352f1"
 dependencies = [
  "memchr",
 ]
+
+[[package]]
+name = "wip"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ff02b25445065187bf23eedf9920e033c371b7fafce801e4443448d6e1f31242"
 
 [[package]]
 name = "wiremock"

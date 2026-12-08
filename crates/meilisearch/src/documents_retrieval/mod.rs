@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use actix_web::web::Data;
@@ -6,8 +6,13 @@ use index_scheduler::{IndexScheduler, RoFeatures};
 use indexmap::IndexMap;
 use meilisearch_auth::AuthFilter;
 use meilisearch_types::error::{AuthenticationError, Code, ResponseError};
+use meilisearch_types::heed::RoTxn;
 use meilisearch_types::milli::progress::Progress;
 use meilisearch_types::milli::search::steps::{PerformRetrievalStep, TotalProcessingTimeStep};
+use meilisearch_types::milli::{self, make_document, ExternalDocumentsIds, FieldId, FieldsIdsMap};
+use meilisearch_types::Index;
+use serde_json::{Map, Value};
+use tokio::task::JoinHandle;
 use uuid::Uuid;
 
 use crate::error::MeilisearchHttpError;
@@ -23,20 +28,21 @@ use crate::search::{
     SearchQueryWithIndex, SearchResult, SearchResultWithIndex, ShowFederationInfo,
 };
 
-pub use preprocessing::{preprocess_filters, retrieve_foreign_keys_settings};
-
-pub use hydration::{hydrate_documents, FederatedHydrationFormatter, HydrationContext};
-
+mod events;
 mod hydration;
 mod preprocessing;
 
 pub type RemoteErrors = BTreeMap<String, ResponseError>;
+pub use events::persist_events;
+pub use hydration::{hydrate_documents, FederatedHydrationFormatter, HydrationContext};
+pub use preprocessing::{preprocess_filters, retrieve_foreign_keys_settings};
 
 pub struct DocumentSearch {
     personalization_service: Arc<PersonalizationService>,
     is_proxy: bool,
     include_metadata: bool,
     request_uid: Uuid,
+    user_id: Option<String>,
 }
 
 impl DocumentSearch {
@@ -45,8 +51,9 @@ impl DocumentSearch {
         is_proxy: bool,
         include_metadata: bool,
         request_uid: Uuid,
+        user_id: Option<String>,
     ) -> Self {
-        Self { personalization_service, is_proxy, include_metadata, request_uid }
+        Self { personalization_service, is_proxy, include_metadata, request_uid, user_id }
     }
 
     pub async fn execute_federated<const P: u8>(
@@ -191,7 +198,13 @@ impl MultiQuerySearch for FederatedSearch {
             remote_errors,
             features,
             document_search:
-                DocumentSearch { personalization_service, is_proxy, include_metadata, request_uid },
+                DocumentSearch {
+                    personalization_service,
+                    is_proxy,
+                    include_metadata,
+                    request_uid,
+                    user_id,
+                },
             progress,
             auth_filter,
         }: ExecutionContext<'_>,
@@ -208,6 +221,7 @@ impl MultiQuerySearch for FederatedSearch {
             is_proxy,
             request_uid,
             include_metadata,
+            user_id,
             ShowFederationInfo::Always,
             &personalization_service,
             &progress,
@@ -234,7 +248,13 @@ impl MultiQuerySearch for MultiSearch {
             remote_errors,
             features,
             document_search:
-                DocumentSearch { personalization_service, is_proxy, include_metadata, request_uid },
+                DocumentSearch {
+                    personalization_service,
+                    is_proxy,
+                    include_metadata,
+                    request_uid,
+                    user_id,
+                },
             progress,
             auth_filter,
         }: ExecutionContext<'_>,
@@ -276,6 +296,7 @@ impl MultiQuerySearch for MultiSearch {
                     is_proxy,
                     request_uid,
                     include_metadata,
+                    user_id.clone(),
                     ShowFederationInfo::OnNetworkOnly,
                     &personalization_service,
                     &progress,
@@ -426,105 +447,106 @@ pub struct RemoteRetrieveDocuments<T> {
         VecDeque<(tokio::task::JoinHandle<Result<DocumentsResult, ProxySearchError>>, String, T)>,
 }
 
-impl<T: Clone> RemoteRetrieveDocuments<T> {
+impl<T> RemoteRetrieveDocuments<T> {
+    pub fn empty(progress: &Progress, query_capacity: usize) -> Self {
+        let _step = progress.update_progress_scoped(PerformRetrievalStep::SendToRemote);
+        Self {
+            errors: Default::default(),
+            results: Vec::with_capacity(query_capacity),
+            // we use the capacity to determine how many in flight requests are allowed to run concurrently
+            in_flight_requests: VecDeque::with_capacity(MAX_IN_FLIGHT_REQUESTS),
+        }
+    }
+    pub async fn push(
+        &mut self,
+        network_partitioner: &NetworkPartitioner,
+        params: &ProxySearchParams,
+        metadata: T,
+        query: PreprocessedQuery<BrowseQueryWithIndex>,
+    ) -> Result<(), ResponseError> {
+        let BrowseQueryWithIndex { query, remote: Some(remote_name), index_uid } =
+            query.into_inner_preprocessed()
+        else {
+            unreachable!("remote query must have a remote name");
+        };
+
+        let Some(remote) = network_partitioner.get_remote(&remote_name) else {
+            self.errors.insert(
+                remote_name.clone(),
+                ProxySearchError::UnknownRemote { remote: remote_name.clone() }.as_response_error(),
+            );
+            return Ok(());
+        };
+
+        let path_and_query =
+            match meilisearch_types::network::route::documents_fetch_path(&index_uid) {
+                Ok(path_and_query) => path_and_query,
+                Err(err) => {
+                    self.errors.insert(
+                        remote_name.clone(),
+                        ProxySearchError::InvalidRemoteUrl { cause: err.to_string() }
+                            .as_response_error(),
+                    );
+                    return Ok(());
+                }
+            };
+
+        let request = match json_proxy(
+            path_and_query,
+            http_client::reqwest::Method::POST,
+            remote,
+            &query,
+            &params,
+            false, // no metadata on documents-fetch
+        ) {
+            Ok(request) => request,
+            Err(err) => {
+                self.errors.insert(remote_name.clone(), err.as_response_error());
+                return Ok(());
+            }
+        };
+
+        if self.in_flight_requests.len() == self.in_flight_requests.capacity() {
+            // unwrap: MAX_IN_FLIGHT_REQUESTS > 0
+            // TODO: popping the front doesn't guarantee to wait for the fastest request
+            // It would be preferable to use [a `FuturesUnordered` type](https://docs.rs/futures/latest/futures/stream/futures_unordered/struct.FuturesUnordered.html) instead.
+            let (task, remote_name, metadata): (
+                tokio::task::JoinHandle<Result<DocumentsResult, ProxySearchError>>,
+                _,
+                _,
+            ) = self.in_flight_requests.pop_front().unwrap();
+            self.handle_task(remote_name, metadata, task).await;
+        }
+        self.in_flight_requests.push_back((tokio::spawn(request), remote_name, metadata));
+        Ok(())
+    }
+
     pub async fn start(
         network_partitioner: &NetworkPartitioner,
-        params: ProxySearchParams,
+        params: &ProxySearchParams,
         remote_queries: Vec<(T, PreprocessedQuery<BrowseQueryWithIndex>)>,
         progress: &Progress,
     ) -> Result<Self, ResponseError> {
-        let _step = progress.update_progress_scoped(PerformRetrievalStep::SendToRemote);
-        let mut errors = BTreeMap::new();
-        let mut results = Vec::with_capacity(remote_queries.len());
-        let mut in_flight_requests = VecDeque::with_capacity(MAX_IN_FLIGHT_REQUESTS);
+        let mut this = Self::empty(progress, remote_queries.len());
 
         for (metadata, query) in remote_queries {
-            let BrowseQueryWithIndex { query, remote: Some(remote_name), index_uid } =
-                query.into_inner_preprocessed()
-            else {
-                unreachable!("remote query must have a remote name");
-            };
-
-            let Some(remote) = network_partitioner.get_remote(&remote_name) else {
-                errors.insert(
-                    remote_name.clone(),
-                    ProxySearchError::UnknownRemote { remote: remote_name.clone() }
-                        .as_response_error(),
-                );
-                continue;
-            };
-
-            let path_and_query =
-                match meilisearch_types::network::route::documents_fetch_path(&index_uid) {
-                    Ok(path_and_query) => path_and_query,
-                    Err(err) => {
-                        errors.insert(
-                            remote_name.clone(),
-                            ProxySearchError::InvalidRemoteUrl { cause: err.to_string() }
-                                .as_response_error(),
-                        );
-                        continue;
-                    }
-                };
-
-            let request = match json_proxy(
-                path_and_query,
-                http_client::reqwest::Method::POST,
-                remote,
-                &query,
-                &params,
-                false, // no metadata on documents-fetch
-            ) {
-                Ok(request) => request,
-                Err(err) => {
-                    errors.insert(remote_name.clone(), err.as_response_error());
-                    continue;
-                }
-            };
-
-            if in_flight_requests.len() == in_flight_requests.capacity() {
-                // unwrap: MAX_IN_FLIGHT_REQUESTS > 0
-                // TODO: popping the front doesn't guarantee to wait for the fastest request
-                // It would be preferable to use [a `FuturesUnordered` type](https://docs.rs/futures/latest/futures/stream/futures_unordered/struct.FuturesUnordered.html) instead.
-                let (task, remote_name, metadata): (
-                    tokio::task::JoinHandle<Result<DocumentsResult, ProxySearchError>>,
-                    _,
-                    _,
-                ) = in_flight_requests.pop_front().unwrap();
-                match task.await.unwrap() {
-                    Ok(result) => results.push((metadata, result)),
-                    Err(err) => {
-                        errors.insert(remote_name, err.as_response_error());
-                        continue;
-                    }
-                }
-            }
-            in_flight_requests.push_back((
-                tokio::spawn(request),
-                remote_name.clone(),
-                metadata.clone(),
-            ));
+            this.push(network_partitioner, &params, metadata, query).await?;
         }
-
-        Ok(Self { errors, results, in_flight_requests })
+        Ok(this)
     }
 
     pub async fn finish(
-        self,
+        mut self,
         index_scheduler: &IndexScheduler,
         progress: &Progress,
     ) -> Result<(Vec<(T, DocumentsResult)>, RemoteErrors), ResponseError> {
         let _step = progress.update_progress_scoped(PerformRetrievalStep::WaitForRemote);
-        let Self { mut results, mut errors, in_flight_requests } = self;
         // Retrieve remote results
-        for (task, remote_name, metadata) in in_flight_requests {
-            match task.await.unwrap() {
-                Ok(result) => results.push((metadata, result)),
-                Err(err) => {
-                    errors.insert(remote_name, err.as_response_error());
-                }
-            }
+        for (task, remote_name, metadata) in std::mem::take(&mut self.in_flight_requests) {
+            self.handle_task(remote_name, metadata, task).await;
         }
+
+        let Self { results, errors, in_flight_requests: _ } = self;
 
         // Mark remote as unavailable if error is server error
         for (remote_name, error) in errors.iter() {
@@ -534,5 +556,64 @@ impl<T: Clone> RemoteRetrieveDocuments<T> {
         }
 
         Ok((results, errors))
+    }
+
+    pub async fn handle_task(
+        &mut self,
+        remote_name: String,
+        metadata: T,
+        task: JoinHandle<Result<DocumentsResult, ProxySearchError>>,
+    ) {
+        match task.await.unwrap() {
+            Ok(result) => self.results.push((metadata, result)),
+            Err(err) => {
+                self.errors.insert(remote_name, err.as_response_error());
+            }
+        }
+    }
+}
+
+struct IndexDocumentMaker<'a> {
+    index: &'a Index,
+    rtxn: &'a RoTxn<'a>,
+    external_documents_ids: ExternalDocumentsIds,
+    displayed_ids: BTreeSet<FieldId>,
+    fields_ids_map: &'a FieldsIdsMap,
+}
+
+impl<'a> IndexDocumentMaker<'a> {
+    fn new(
+        index: &'a Index,
+        rtxn: &'a RoTxn<'a>,
+        fields_ids_map: &'a FieldsIdsMap,
+    ) -> milli::Result<Self> {
+        let external_documents_ids = index.external_documents_ids();
+
+        // If displayed_fields_ids is None, we use all the fields ids present in the fields_ids_map
+        let displayed_ids = index.displayed_fields_ids(rtxn, fields_ids_map)?.map_or_else(
+            || fields_ids_map.iter().map(|(id, _)| id).collect(),
+            |fields| fields.into_iter().collect::<BTreeSet<_>>(),
+        );
+
+        Ok(Self { index, rtxn, external_documents_ids, displayed_ids, fields_ids_map })
+    }
+
+    /// Make the document from the foreign index using the displayed fields.
+    fn make_document(
+        &self,
+        external_document_id: &str,
+    ) -> Result<Option<Map<String, Value>>, ResponseError> {
+        let Some(id) = self.external_documents_ids.get(self.rtxn, external_document_id)? else {
+            return Ok(None);
+        };
+
+        let obkv = self.index.document(self.rtxn, id)?;
+        let selectors: Vec<_> = self
+            .displayed_ids
+            .iter()
+            .map(|&fid| self.fields_ids_map.name(fid).expect("Missing field name"))
+            .collect();
+
+        make_document(obkv, self.fields_ids_map, &selectors).map_err(ResponseError::from).map(Some)
     }
 }

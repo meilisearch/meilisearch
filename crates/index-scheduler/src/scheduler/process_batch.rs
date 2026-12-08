@@ -4,17 +4,20 @@ use std::io::{ErrorKind, Seek, SeekFrom};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
+use std::sync::Arc;
 
 use byte_unit::Byte;
 use meilisearch_types::batches::BatchId;
 use meilisearch_types::heed::{Database, RoTxn, RwTxn};
-use meilisearch_types::index_uid::{AnyIndex, DsrIndex, UserIndex};
+use meilisearch_types::index_uid::{AnyIndex, DsrIndex, PersonalizationIndex, UserIndex};
 use meilisearch_types::milli::heed::CompactionOption;
-use meilisearch_types::milli::progress::{Progress, VariableNameStep};
+use meilisearch_types::milli::progress::{EmbedderStats, Progress, VariableNameStep};
 use meilisearch_types::milli::update::ChannelCongestion;
-use meilisearch_types::milli::{self, CboRoaringBitmapCodec};
+use meilisearch_types::milli::{self, CboRoaringBitmapCodec, MustStopProcessing};
 use meilisearch_types::network::Network;
-use meilisearch_types::tasks::{Details, IndexSwap, Kind, KindWithContent, Status, Task};
+use meilisearch_types::tasks::{
+    Details, DsrUpdate, IndexSwap, Kind, KindWithContent, Status, Task,
+};
 use meilisearch_types::versioning::{VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH};
 use milli::update::Settings as MilliSettings;
 use roaring::{MultiOps, RoaringBitmap};
@@ -27,6 +30,7 @@ use crate::processing::{
     IndexCompaction, InnerSwappingTwoIndexes, SwappingTheIndexes, TaskCancelationProgress,
     TaskDeletionProgress, UpdateIndexProgress,
 };
+use crate::scheduler::create_batch::IndexOperation;
 use crate::utils::{consecutive_ranges, swap_index_uid_in_task, ProcessingBatch};
 use crate::{Error, IndexScheduler, IndexUid, ModifiedTasks, Result, TaskId, BEI128};
 
@@ -154,85 +158,17 @@ impl IndexScheduler {
                 let index_name = op.index_uid().to_string();
                 let index_uid = UserIndex::try_from_uid(&index_name)?;
 
-                let index = if must_create_index {
-                    // create the index if it doesn't already exist
-                    let wtxn = self.env.write_txn()?;
-                    self.index_mapper.create_index(wtxn, index_uid, None, network.shards())?
-                } else {
-                    let rtxn = self.env.read_txn()?;
-                    self.index_mapper.index(&rtxn, index_uid)?
-                };
-
-                let mut index_wtxn = index.write_txn()?;
-                let index_version = index.get_version(&index_wtxn)?.unwrap_or((1, 12, 0));
-                let package_version = (VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH);
-                if index_version != package_version {
-                    return Err(Error::IndexVersionMismatch {
-                        index: index_name,
-                        index_version,
-                        package_version,
-                    });
-                }
-
-                // the index operation can take a long time, so save this handle to make it available to the search for the duration of the tick
-                self.index_mapper
-                    .set_currently_updating_index(Some((index_name.clone(), index.clone())));
-
-                self.scheduler.waker.send(ModifiedTasks::Some { ids }).unwrap();
-
-                let pre_commit_dabases_sizes = index.database_sizes(&index_wtxn)?;
-                let (tasks, congestion) = self.apply_index_operation(
-                    &mut index_wtxn,
-                    &index,
-                    op,
-                    &progress,
-                    current_batch.embedder_stats.clone(),
+                let index_updater = UserIndexUpdater {
+                    index_scheduler: self,
+                    index_uid,
                     network,
-                )?;
-
-                {
-                    progress.update_progress(FinalizingIndexStep::Committing);
-                    let span = tracing::trace_span!(target: "indexing::scheduler", "commit");
-                    let _entered = span.enter();
-
-                    index_wtxn.commit()?;
-                }
-
-                // if the update processed successfully, we're going to store the new
-                // stats of the index. Since the tasks have already been processed and
-                // this is a non-critical operation. If it fails, we should not fail
-                // the entire batch.
-                let mut post_commit_dabases_sizes = None;
-                let res = || -> Result<()> {
-                    progress.update_progress(FinalizingIndexStep::ComputingStats);
-                    let index_rtxn = index.read_txn()?;
-                    let stats = crate::index_mapper::IndexStats::new(&index, &index_rtxn)
-                        .map_err(|e| Error::from_milli(e, Some(index_uid.uid().to_string())))?;
-                    let mut wtxn = self.env.write_txn()?;
-                    self.index_mapper.store_stats_of(&mut wtxn, index_uid, &stats)?;
-                    post_commit_dabases_sizes = Some(index.database_sizes(&index_rtxn)?);
-                    wtxn.commit()?;
-                    Ok(())
-                }();
-
-                match res {
-                    Ok(_) => (),
-                    Err(e) => tracing::error!(
-                        error = &e as &dyn std::error::Error,
-                        "Could not write the stats of the index"
-                    ),
-                }
-
-                let info = ProcessBatchInfo {
-                    congestion,
-                    // In case we fail to the get post-commit sizes we decide
-                    // that nothing changed and use the pre-commit sizes.
-                    post_commit_dabases_sizes: post_commit_dabases_sizes
-                        .unwrap_or_else(|| pre_commit_dabases_sizes.clone()),
-                    pre_commit_dabases_sizes,
+                    progress: &progress,
+                    embedder_stats: &current_batch.embedder_stats,
+                    operation: op,
+                    task_ids: ids,
                 };
 
-                Ok((tasks, info))
+                self.apply_index_update(index_updater, must_create_index, &progress)
             }
             Batch::IndexCreation { index_uid: index_name, primary_key, task } => {
                 progress.update_progress(CreateIndexProgress::CreatingTheIndex);
@@ -344,21 +280,14 @@ impl IndexScheduler {
 
                 Ok((vec![task], ProcessBatchInfo::default()))
             }
-            Batch::IndexDeletion { index_uid, index_has_been_created, mut tasks } => {
+            Batch::IndexDeletion { index_uid, index_has_been_created, tasks } => {
                 let index_uid = UserIndex::try_from_uid(&index_uid)?;
-                let number_of_documents =
-                    self.process_index_deletion(index_uid, &progress, index_has_been_created)?;
-
-                // We set all the tasks details to the default value.
-                for task in &mut tasks {
-                    task.status = Status::Succeeded;
-                    task.details = match &task.kind {
-                        KindWithContent::IndexDeletion { .. } => {
-                            Some(Details::ClearAll { deleted_documents: Some(number_of_documents) })
-                        }
-                        otherwise => otherwise.default_finished_details(),
-                    };
-                }
+                let tasks = self.process_index_deletion(
+                    tasks,
+                    index_uid,
+                    &progress,
+                    index_has_been_created,
+                )?;
 
                 // Here we could also show that all the internal database sizes goes to 0
                 // but it would mean opening the index and that's costly.
@@ -557,153 +486,151 @@ impl IndexScheduler {
             }
             Batch::NetworkReady { task } => self.process_network_ready(task, progress),
             Batch::DsrUpdate { rules, tasks, must_create_index } => {
-                let index_uid = DsrIndex;
-                let index;
-                let must_stop_processing = self.scheduler.must_stop_processing.clone();
-
-                let settings_congestion = if must_create_index {
-                    // create the index if it doesn't already exist
-                    let wtxn = self.env.write_txn()?;
-
-                    index = self.index_mapper.create_index(wtxn, index_uid, None, None)?;
-                    let mut index_wtxn = index.write_txn()?;
-
-                    let settings_congestion = self.apply_dsr_settings(
-                        &mut index_wtxn,
-                        &index,
-                        &progress,
-                        &must_stop_processing,
-                        current_batch.embedder_stats.clone(),
-                    )?;
-
-                    // commit the settings change before applying the document change
-                    // this is because the document indexer relies on read transactions that will not see
-                    // the settings changes.
-                    index_wtxn.commit()?;
-
-                    settings_congestion
-                } else {
-                    let rtxn = self.env.read_txn()?;
-                    index = self.index_mapper.index(&rtxn, index_uid)?;
-                    None
-                };
-
-                // write DSR metadata
-                if must_create_index {
-                    let mut index_wtxn = index.write_txn()?;
-
-                    let db_fields_ids_map = index.fields_ids_map(&index_wtxn)?;
-
-                    milli::dynamic_search_rules::create_metadata(
-                        (VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH),
-                        &index,
-                        &mut index_wtxn,
-                        &db_fields_ids_map,
-                        &progress,
-                        self.indexer_config(),
-                        &must_stop_processing,
-                        self.ip_policy(),
-                    )
-                    .map_err(|err| Error::from_milli(err, Some(DsrIndex::dsr_uid().to_string())))?;
-
-                    index_wtxn.commit()?;
-                }
-
-                let mut index_wtxn = index.write_txn()?;
-
-                let index_version = index.get_version(&index_wtxn)?.unwrap_or((1, 12, 0));
-                let package_version = (VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH);
-                if index_version != package_version {
-                    return Err(Error::IndexVersionMismatch {
-                        index: index_uid.uid().to_string(),
-                        index_version,
-                        package_version,
-                    });
-                }
-
-                // the index operation can take a long time, so save this handle to make it available to the search for the duration of the tick
-                self.index_mapper.set_currently_updating_index(Some((
-                    index_uid.uid().to_string(),
-                    index.clone(),
-                )));
-
-                let pre_commit_dabases_sizes = index.database_sizes(&index_wtxn)?;
-                let (tasks, update_congestion) = self.apply_dsr_update(
-                    &mut index_wtxn,
-                    &index,
-                    rules.as_slice(),
-                    current_batch.embedder_stats.clone(),
+                let updater = DsrIndexUpdater {
+                    index_scheduler: self,
+                    progress: &progress,
+                    must_stop_processing: &self.scheduler.must_stop_processing,
+                    embedder_stats: &current_batch.embedder_stats,
+                    updates: rules.as_slice(),
                     tasks,
-                    &progress,
-                )?;
-
-                {
-                    progress.update_progress(FinalizingIndexStep::Committing);
-                    let span = tracing::trace_span!(target: "indexing::scheduler", "commit");
-                    let _entered = span.enter();
-
-                    index_wtxn.commit()?;
-                }
-
-                // if the update processed successfully, we're going to store the new
-                // stats of the index. Since the tasks have already been processed and
-                // this is a non-critical operation. If it fails, we should not fail
-                // the entire batch.
-                let mut post_commit_dabases_sizes = None;
-                let res = || -> Result<()> {
-                    progress.update_progress(FinalizingIndexStep::ComputingStats);
-                    let index_rtxn = index.read_txn()?;
-                    let stats = crate::index_mapper::IndexStats::new(&index, &index_rtxn)
-                        .map_err(|e| Error::from_milli(e, Some(index_uid.uid().to_string())))?;
-                    let mut wtxn = self.env.write_txn()?;
-                    self.index_mapper.store_stats_of(&mut wtxn, index_uid, &stats)?;
-                    post_commit_dabases_sizes = Some(index.database_sizes(&index_rtxn)?);
-                    wtxn.commit()?;
-                    Ok(())
-                }();
-
-                match res {
-                    Ok(_) => (),
-                    Err(e) => tracing::error!(
-                        error = &e as &dyn std::error::Error,
-                        "Could not write the stats of the index"
-                    ),
-                }
-
-                let info = ProcessBatchInfo {
-                    congestion: ChannelCongestion::merge(settings_congestion, update_congestion),
-                    // In case we fail to the get post-commit sizes we decide
-                    // that nothing changed and use the pre-commit sizes.
-                    post_commit_dabases_sizes: post_commit_dabases_sizes
-                        .unwrap_or_else(|| pre_commit_dabases_sizes.clone()),
-                    pre_commit_dabases_sizes,
                 };
 
-                Ok((tasks, info))
+                self.apply_index_update(updater, must_create_index, &progress)
             }
-            Batch::DsrClear { mut tasks } => {
+            Batch::DsrClear { tasks } => {
                 let index_uid = DsrIndex;
 
-                let number_of_documents = self.process_index_deletion(
-                    index_uid, &progress, true, // do not error if the DSR index does not exist
+                let tasks = self.process_index_deletion(
+                    tasks, index_uid, &progress,
+                    true, // do not error if the DSR index does not exist
                 )?;
-
-                // We set all the tasks details to the default value.
-                for task in &mut tasks {
-                    task.status = Status::Succeeded;
-                    task.details = match &task.kind {
-                        KindWithContent::DsrClear => {
-                            Some(Details::ClearAll { deleted_documents: Some(number_of_documents) })
-                        }
-                        otherwise => otherwise.default_finished_details(),
-                    };
-                }
 
                 // Here we could also show that all the internal database sizes goes to 0
                 // but it would mean opening the index and that's costly.
                 Ok((tasks, ProcessBatchInfo::default()))
             }
+            Batch::ProfileClear { tasks } => {
+                let index_uid = PersonalizationIndex;
+
+                let tasks = self.process_index_deletion(tasks, index_uid, &progress, true)?;
+
+                Ok((tasks, ProcessBatchInfo::default()))
+            }
+            Batch::ProfileUpdate { tasks, updates, must_create_index } => {
+                let index_updater = ProfileIndexUpdater {
+                    index_scheduler: self,
+                    progress: &progress,
+                    must_stop_processing: &self.scheduler.must_stop_processing,
+                    embedder_stats: &current_batch.embedder_stats,
+                    updates: updates.as_slice(),
+                    tasks,
+                };
+                self.apply_index_update(index_updater, must_create_index, &progress)
+            }
+            Batch::VerbUpdate { tasks, must_create_index } => {
+                let index_updater = VerbIndexUpdater {
+                    index_scheduler: self,
+                    progress: &progress,
+                    must_stop_processing: &self.scheduler.must_stop_processing,
+                    embedder_stats: &current_batch.embedder_stats,
+                    tasks,
+                };
+                self.apply_index_update(index_updater, must_create_index, &progress)
+            }
         }
+    }
+
+    fn apply_index_update<'a, U>(
+        &self,
+        index_updater: U,
+        must_create_index: bool,
+        progress: &Progress,
+    ) -> Result<(Vec<Task>, ProcessBatchInfo)>
+    where
+        U: IndexUpdater<'a>,
+    {
+        let index_uid = index_updater.index_uid();
+
+        tracing::debug!("must create index: {must_create_index}");
+
+        let (index, settings_congestion) = if must_create_index {
+            // create the index if it doesn't already exist
+            let wtxn = self.env.write_txn()?;
+
+            index_updater.create_index(wtxn)?
+        } else {
+            let rtxn = self.env.read_txn()?;
+            let index = self.index_mapper.index(&rtxn, index_uid)?;
+            (index, None)
+        };
+
+        if must_create_index {
+            tracing::debug!("creating metadata");
+            index_updater.create_metadata(&index)?;
+        }
+
+        let mut index_wtxn = index.write_txn()?;
+
+        let index_version = index.get_version(&index_wtxn)?.unwrap_or((1, 12, 0));
+        let package_version = (VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH);
+        if index_version != package_version {
+            return Err(Error::IndexVersionMismatch {
+                index: index_uid.uid().to_string(),
+                index_version,
+                package_version,
+            });
+        }
+
+        // the index operation can take a long time, so save this handle to make it available to the search for the duration of the tick
+        self.index_mapper
+            .set_currently_updating_index(Some((index_uid.uid().to_string(), index.clone())));
+
+        let pre_commit_dabases_sizes = index.database_sizes(&index_wtxn)?;
+        let (tasks, update_congestion) = index_updater.update_index(&mut index_wtxn, &index)?;
+
+        {
+            progress.update_progress(FinalizingIndexStep::Committing);
+            let span = tracing::trace_span!(target: "indexing::scheduler", "commit");
+            let _entered = span.enter();
+
+            index_wtxn.commit()?;
+        }
+
+        // if the update processed successfully, we're going to store the new
+        // stats of the index. Since the tasks have already been processed and
+        // this is a non-critical operation. If it fails, we should not fail
+        // the entire batch.
+        let mut post_commit_dabases_sizes = None;
+        let res = || -> Result<()> {
+            progress.update_progress(FinalizingIndexStep::ComputingStats);
+            let index_rtxn = index.read_txn()?;
+            let stats = crate::index_mapper::IndexStats::new(&index, &index_rtxn)
+                .map_err(|e| Error::from_milli(e, Some(index_uid.uid().to_string())))?;
+            let mut wtxn = self.env.write_txn()?;
+            self.index_mapper.store_stats_of(&mut wtxn, index_uid, &stats)?;
+            post_commit_dabases_sizes = Some(index.database_sizes(&index_rtxn)?);
+            wtxn.commit()?;
+            Ok(())
+        }();
+
+        match res {
+            Ok(_) => (),
+            Err(e) => tracing::error!(
+                error = &e as &dyn std::error::Error,
+                "Could not write the stats of the index"
+            ),
+        }
+
+        let info = ProcessBatchInfo {
+            congestion: ChannelCongestion::merge(settings_congestion, update_congestion),
+            // In case we fail to the get post-commit sizes we decide
+            // that nothing changed and use the pre-commit sizes.
+            post_commit_dabases_sizes: post_commit_dabases_sizes
+                .unwrap_or_else(|| pre_commit_dabases_sizes.clone()),
+            pre_commit_dabases_sizes,
+        };
+
+        Ok((tasks, info))
     }
 
     fn apply_compaction<'a>(
@@ -1347,10 +1274,11 @@ impl IndexScheduler {
 
     fn process_index_deletion<'a>(
         &self,
+        mut tasks: Vec<Task>,
         index_uid: impl IndexUid<'a>,
         progress: &Progress,
         index_has_been_created: bool,
-    ) -> Result<u64> {
+    ) -> Result<Vec<Task>> {
         progress.update_progress(DeleteIndexProgress::DeletingTheIndex);
         let wtxn = self.env.write_txn()?;
 
@@ -1370,6 +1298,360 @@ impl IndexScheduler {
             Err(Error::IndexNotFound(_)) if index_has_been_created => (),
             Err(e) => return Err(e),
         }
-        Ok(number_of_documents)
+
+        // We set all the tasks details to the default value.
+        for task in &mut tasks {
+            task.status = Status::Succeeded;
+            task.details = match &task.kind {
+                KindWithContent::DsrClear
+                | KindWithContent::IndexDeletion { .. }
+                | KindWithContent::ProfileClear { .. } => {
+                    Some(Details::ClearAll { deleted_documents: Some(number_of_documents) })
+                }
+                otherwise => otherwise.default_finished_details(),
+            };
+        }
+
+        Ok(tasks)
     }
+}
+
+trait IndexUpdater<'a> {
+    type IndexUid: IndexUid<'a>;
+    fn index_uid(&self) -> Self::IndexUid;
+
+    fn create_index(
+        &self,
+        index_scheduler_wtxn: RwTxn,
+    ) -> Result<(milli::Index, Option<ChannelCongestion>)>;
+
+    fn create_metadata(&self, index: &milli::Index) -> Result<()>;
+
+    fn update_index<'b, 'c, 'd>(
+        self,
+        index_wtxn: &'b mut RwTxn<'c>,
+        index: &'d milli::Index,
+    ) -> Result<(Vec<Task>, Option<ChannelCongestion>)>
+    where
+        'a: 'c,
+        'd: 'c;
+}
+
+struct UserIndexUpdater<'a> {
+    index_scheduler: &'a IndexScheduler,
+    index_uid: UserIndex<'a>,
+    network: &'a Network,
+    progress: &'a Progress,
+    embedder_stats: &'a Arc<EmbedderStats>,
+    operation: IndexOperation,
+    task_ids: RoaringBitmap,
+}
+
+struct DsrIndexUpdater<'a> {
+    index_scheduler: &'a IndexScheduler,
+    progress: &'a Progress,
+    must_stop_processing: &'a milli::MustStopProcessing,
+    embedder_stats: &'a Arc<EmbedderStats>,
+    updates: &'a [DsrUpdate],
+    tasks: Vec<Task>,
+}
+
+struct ProfileIndexUpdater<'a> {
+    index_scheduler: &'a IndexScheduler,
+    progress: &'a Progress,
+    must_stop_processing: &'a milli::MustStopProcessing,
+    embedder_stats: &'a Arc<EmbedderStats>,
+    updates: &'a [uuid::Uuid],
+    tasks: Vec<Task>,
+}
+
+struct VerbIndexUpdater<'a> {
+    index_scheduler: &'a IndexScheduler,
+    progress: &'a Progress,
+    must_stop_processing: &'a milli::MustStopProcessing,
+    embedder_stats: &'a Arc<EmbedderStats>,
+    tasks: Vec<Task>,
+}
+
+impl<'a> IndexUpdater<'a> for UserIndexUpdater<'a> {
+    type IndexUid = UserIndex<'a>;
+
+    fn index_uid(&self) -> Self::IndexUid {
+        self.index_uid
+    }
+
+    fn create_index(
+        &self,
+        index_scheduler_wtxn: RwTxn,
+    ) -> Result<(milli::Index, Option<ChannelCongestion>)> {
+        let index = self.index_scheduler.index_mapper.create_index(
+            index_scheduler_wtxn,
+            self.index_uid,
+            None,
+            self.network.shards(),
+        )?;
+
+        Ok((index, None))
+    }
+
+    fn create_metadata(&self, _index: &milli::Index) -> Result<()> {
+        Ok(())
+    }
+
+    fn update_index<'b, 'c, 'd>(
+        self,
+        index_wtxn: &'b mut RwTxn<'c>,
+        index: &'d milli::Index,
+    ) -> Result<(Vec<Task>, Option<ChannelCongestion>)>
+    where
+        'a: 'c,
+        'd: 'c,
+    {
+        self.index_scheduler
+            .scheduler
+            .waker
+            .send(ModifiedTasks::Some { ids: self.task_ids })
+            .unwrap();
+
+        self.index_scheduler.apply_index_operation(
+            index_wtxn,
+            index,
+            self.operation,
+            self.progress,
+            self.embedder_stats.clone(),
+            self.network,
+        )
+    }
+}
+
+impl<'a> IndexUpdater<'a> for DsrIndexUpdater<'a> {
+    type IndexUid = DsrIndex;
+
+    fn index_uid(&self) -> Self::IndexUid {
+        DsrIndex
+    }
+
+    fn create_index(
+        &self,
+        index_scheduler_wtxn: RwTxn,
+    ) -> Result<(milli::Index, Option<ChannelCongestion>)> {
+        let index = self.index_scheduler.index_mapper.create_index(
+            index_scheduler_wtxn,
+            self.index_uid(),
+            None,
+            None,
+        )?;
+        let mut index_wtxn = index.write_txn()?;
+
+        let settings_congestion = self.index_scheduler.apply_dsr_settings(
+            &mut index_wtxn,
+            &index,
+            self.progress,
+            self.must_stop_processing,
+            self.embedder_stats.clone(),
+        )?;
+
+        // commit the settings change before applying the document change
+        // this is because the document indexer relies on read transactions that will not see
+        // the settings changes.
+        index_wtxn.commit()?;
+
+        Ok((index, settings_congestion))
+    }
+
+    fn create_metadata(&self, index: &milli::Index) -> Result<()> {
+        let mut index_wtxn = index.write_txn()?;
+
+        let db_fields_ids_map = index.fields_ids_map(&index_wtxn)?;
+
+        milli::dynamic_search_rules::create_metadata(
+            (VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH),
+            &index,
+            &mut index_wtxn,
+            &db_fields_ids_map,
+            self.progress,
+            self.index_scheduler.indexer_config(),
+            self.must_stop_processing,
+            self.index_scheduler.ip_policy(),
+        )
+        .map_err(|err| Error::from_milli(err, Some(self.index_uid().uid().to_string())))?;
+
+        index_wtxn.commit()?;
+        Ok(())
+    }
+
+    fn update_index<'b, 'c, 'd>(
+        self,
+        index_wtxn: &'b mut RwTxn<'c>,
+        index: &'d milli::Index,
+    ) -> Result<(Vec<Task>, Option<ChannelCongestion>)>
+    where
+        'a: 'c,
+        'd: 'c,
+    {
+        self.index_scheduler.apply_dsr_update(
+            index_wtxn,
+            index,
+            self.updates,
+            self.embedder_stats.clone(),
+            self.tasks,
+            self.progress,
+        )
+    }
+}
+
+impl<'a> IndexUpdater<'a> for ProfileIndexUpdater<'a> {
+    type IndexUid = PersonalizationIndex;
+
+    fn index_uid(&self) -> Self::IndexUid {
+        PersonalizationIndex
+    }
+
+    fn create_index(
+        &self,
+        index_scheduler_wtxn: RwTxn,
+    ) -> Result<(milli::Index, Option<ChannelCongestion>)> {
+        create_profile_index(
+            self.index_scheduler,
+            index_scheduler_wtxn,
+            self.progress,
+            self.must_stop_processing,
+            self.embedder_stats,
+        )
+    }
+
+    fn create_metadata(&self, index: &milli::Index) -> Result<()> {
+        create_profile_metadata(
+            index,
+            self.index_scheduler,
+            self.must_stop_processing,
+            self.progress,
+        )
+    }
+
+    fn update_index<'b, 'c, 'd>(
+        self,
+        index_wtxn: &'b mut RwTxn<'c>,
+        index: &'d milli::Index,
+    ) -> Result<(Vec<Task>, Option<ChannelCongestion>)>
+    where
+        'a: 'c,
+        'd: 'c,
+    {
+        self.index_scheduler.apply_profile_update(
+            index_wtxn,
+            index,
+            self.updates,
+            self.embedder_stats.clone(),
+            self.tasks,
+            self.progress,
+        )
+    }
+}
+
+impl<'a> IndexUpdater<'a> for VerbIndexUpdater<'a> {
+    type IndexUid = PersonalizationIndex;
+
+    fn index_uid(&self) -> Self::IndexUid {
+        PersonalizationIndex
+    }
+
+    fn create_index(
+        &self,
+        index_scheduler_wtxn: RwTxn,
+    ) -> Result<(milli::Index, Option<ChannelCongestion>)> {
+        create_profile_index(
+            self.index_scheduler,
+            index_scheduler_wtxn,
+            self.progress,
+            self.must_stop_processing,
+            self.embedder_stats,
+        )
+    }
+
+    fn create_metadata(&self, index: &milli::Index) -> Result<()> {
+        create_profile_metadata(
+            index,
+            self.index_scheduler,
+            self.must_stop_processing,
+            self.progress,
+        )
+    }
+
+    fn update_index<'b, 'c, 'd>(
+        self,
+        index_wtxn: &'b mut RwTxn<'c>,
+        index: &'d milli::Index,
+    ) -> Result<(Vec<Task>, Option<ChannelCongestion>)>
+    where
+        'a: 'c,
+        'd: 'c,
+    {
+        self.index_scheduler.apply_verb_update(
+            index_wtxn,
+            index,
+            self.embedder_stats.clone(),
+            self.tasks,
+            self.progress,
+        )
+    }
+}
+
+fn create_profile_index(
+    index_scheduler: &IndexScheduler,
+    index_scheduler_wtxn: RwTxn,
+    progress: &Progress,
+    must_stop_processing: &MustStopProcessing,
+    embedder_stats: &Arc<EmbedderStats>,
+) -> Result<(milli::Index, Option<ChannelCongestion>)> {
+    let index = index_scheduler.index_mapper.create_index(
+        index_scheduler_wtxn,
+        PersonalizationIndex,
+        None,
+        None,
+    )?;
+    let mut index_wtxn = index.write_txn()?;
+
+    let settings_congestion = index_scheduler.apply_profile_settings(
+        &mut index_wtxn,
+        &index,
+        progress,
+        must_stop_processing,
+        embedder_stats.clone(),
+    )?;
+
+    // commit the settings change before applying the document change
+    // this is because the document indexer relies on read transactions that will not see
+    // the settings changes.
+    index_wtxn.commit()?;
+
+    Ok((index, settings_congestion))
+}
+
+fn create_profile_metadata(
+    index: &milli::Index,
+    index_scheduler: &IndexScheduler,
+    must_stop_processing: &MustStopProcessing,
+    progress: &Progress,
+) -> Result<()> {
+    let mut index_wtxn = index.write_txn()?;
+
+    let db_fields_ids_map = index.fields_ids_map(&index_wtxn)?;
+
+    milli::personalization::create_metadata(
+        (VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH),
+        &index,
+        &mut index_wtxn,
+        &db_fields_ids_map,
+        progress,
+        index_scheduler.indexer_config(),
+        must_stop_processing,
+        index_scheduler.ip_policy(),
+    )
+    .map_err(|err| {
+        Error::from_milli(err, Some(PersonalizationIndex::personalization_uid().to_string()))
+    })?;
+
+    index_wtxn.commit()?;
+    Ok(())
 }

@@ -741,3 +741,14 @@ impl std::fmt::Display for DidYouMean<'_> {
         Ok(())
     }
 }
+
+/// Attempts to downcast a panic as a string for display in an error message
+pub fn panic_msg<'a>(panic_payload: &'a Box<dyn std::any::Any + Send + 'static>) -> &'a str {
+    match panic_payload.downcast_ref::<&'static str>() {
+        Some(s) => *s,
+        None => match panic_payload.downcast_ref::<String>() {
+            Some(s) => &s[..],
+            None => "Box<dyn Any>",
+        },
+    }
+}

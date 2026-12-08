@@ -361,7 +361,7 @@ impl<'a> DynamicSearchRulesView<'a> {
                             fid,
                             self.index.facet_id_f64_docids,
                             self.index.facet_id_string_docids,
-                            normalized,
+                            &normalized,
                             number,
                         )?,
                         ValueBounds::NotEqual { normalized, number } => {
@@ -371,7 +371,7 @@ impl<'a> DynamicSearchRulesView<'a> {
                                 fid,
                                 self.index.facet_id_f64_docids,
                                 self.index.facet_id_string_docids,
-                                normalized,
+                                &normalized,
                                 number,
                             )?
                         }

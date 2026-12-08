@@ -1,8 +1,9 @@
 use std::fmt;
 use std::io::ErrorKind;
 
+use itertools::Itertools;
 use meilisearch_types::heed::RoTxn;
-use meilisearch_types::index_uid::{AnyIndex, DsrIndex};
+use meilisearch_types::index_uid::{AnyIndex, DsrIndex, PersonalizationIndex};
 use meilisearch_types::milli::update::{IndexDocumentsMethod, MissingDocumentPolicy};
 use meilisearch_types::settings::{Settings, Unchecked};
 use meilisearch_types::tasks::network::{DbTaskNetwork, NetworkTopologyState, Origin};
@@ -78,6 +79,18 @@ pub(crate) enum Batch {
     DsrClear {
         tasks: Vec<Task>,
     },
+    ProfileUpdate {
+        tasks: Vec<Task>,
+        updates: Vec<Uuid>,
+        must_create_index: bool,
+    },
+    VerbUpdate {
+        tasks: Vec<Task>,
+        must_create_index: bool,
+    },
+    ProfileClear {
+        tasks: Vec<Task>,
+    },
 }
 
 #[derive(Debug)]
@@ -142,8 +155,11 @@ impl Batch {
             | Batch::TaskDeletions(tasks)
             | Batch::UpgradeDatabase { tasks }
             | Batch::IndexDeletion { tasks, .. }
+            | Batch::ProfileUpdate { tasks, .. }
             | Batch::DsrUpdate { tasks, .. }
-            | Batch::DsrClear { tasks } => {
+            | Batch::DsrClear { tasks }
+            | Batch::ProfileClear { tasks }
+            | Batch::VerbUpdate { tasks, .. } => {
                 RoaringBitmap::from_iter(tasks.iter().map(|task| task.uid))
             }
             Batch::IndexOperation { op, .. } => match op {
@@ -192,6 +208,9 @@ impl Batch {
             | IndexCompaction { index_uid, .. } => Some(index_uid),
             NetworkIndexBatch { network_task: _, inner_batch } => inner_batch.index_uid(),
             DsrUpdate { .. } | DsrClear { .. } => Some(DsrIndex::dsr_uid()),
+            ProfileUpdate { .. } | ProfileClear { .. } | VerbUpdate { .. } => {
+                Some(PersonalizationIndex::personalization_uid())
+            }
         }
     }
 }
@@ -218,6 +237,9 @@ impl fmt::Display for Batch {
             Batch::NetworkReady { .. } => f.write_str("NetworkTopologyChange")?,
             Batch::DsrUpdate { .. } => f.write_str("DsrUpdate")?,
             Batch::DsrClear { .. } => f.write_str("DsrClear")?,
+            Batch::ProfileUpdate { .. } => f.write_str("ProfileUpdate")?,
+            Batch::ProfileClear { .. } => f.write_str("ProfileClear")?,
+            Batch::VerbUpdate { .. } => f.write_str("PersonalizationUpdate")?,
         };
         match index_uid {
             Some(name) => f.write_fmt(format_args!(" on {name:?} from tasks: {tasks:?}")),
@@ -525,6 +547,32 @@ impl IndexScheduler {
 
                 Ok(Some(Batch::DsrClear { tasks }))
             }
+            BatchKind::ProfileUpdate { tasks } => {
+                let tasks = self.queue.get_existing_tasks_for_processing_batch(
+                    rtxn,
+                    current_batch,
+                    tasks,
+                )?;
+
+                let updates: Vec<_> = tasks
+                    .iter()
+                    .map(|task| match &task.kind {
+                        KindWithContent::ProfileUpdate { content_file, .. } => content_file.clone(),
+                        _ => unreachable!(),
+                    })
+                    .collect();
+
+                Ok(Some(Batch::ProfileUpdate { tasks, updates, must_create_index }))
+            }
+            BatchKind::ProfileClear { tasks } => {
+                let tasks = self.queue.get_existing_tasks_for_processing_batch(
+                    rtxn,
+                    current_batch,
+                    tasks,
+                )?;
+
+                Ok(Some(Batch::ProfileClear { tasks }))
+            }
         }
     }
 
@@ -686,6 +734,51 @@ impl IndexScheduler {
         }
 
         let network = self.network();
+
+        // 8. we batch the personalization tasks
+        let personalization_updates = self.queue.tasks.get_kind(rtxn, Kind::VerbUpdate)? & enqueued;
+        let personalization_clears =
+            self.queue.tasks.get_kind(rtxn, Kind::ProfileClear)? & enqueued;
+        if !(personalization_updates.is_empty() && personalization_clears.is_empty()) {
+            let mut tasks = RoaringBitmap::new();
+            let mut is_clear = false;
+            for eob in personalization_updates
+                .iter()
+                .merge_join_by(personalization_clears.iter(), |left, right| left <= right)
+            {
+                match eob {
+                    either::Either::Left(update) => {
+                        if is_clear {
+                            break;
+                        } else {
+                            // unwrap: we iter in increasing u32 order and list is initially empty
+                            tasks.try_push(update).unwrap()
+                        }
+                    }
+                    either::Either::Right(clear) => {
+                        tasks.try_push(clear).unwrap();
+                        is_clear = true;
+                    }
+                }
+            }
+
+            let mut tasks = self.queue.tasks.get_existing_tasks(rtxn, tasks)?;
+            current_batch.processing(&mut tasks);
+
+            if is_clear {
+                current_batch
+                    .reason(BatchStopReason::TaskKindCannotBeBatched { kind: Kind::ProfileClear });
+                return Ok(Some((Batch::ProfileClear { tasks }, current_batch)));
+            }
+
+            let index_already_exists = self.index_mapper.exists(rtxn, PersonalizationIndex)?;
+            current_batch
+                .reason(BatchStopReason::TaskKindCannotBeBatched { kind: Kind::VerbUpdate });
+            return Ok(Some((
+                Batch::VerbUpdate { tasks, must_create_index: !index_already_exists },
+                current_batch,
+            )));
+        }
 
         // 8. We make a batch from the unprioritised tasks.
         let (batch, current_batch) =

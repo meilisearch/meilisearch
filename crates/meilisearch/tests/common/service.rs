@@ -15,6 +15,7 @@ use meilisearch::personalization::PersonalizationService;
 use meilisearch::search_queue::SearchQueue;
 use meilisearch::{create_app, Opt, ServicesData, SubscriberForSecondLayer};
 use meilisearch_auth::AuthController;
+use meilisearch_types::events::EventProducer;
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::Layer;
 
@@ -187,6 +188,8 @@ impl Service {
             })
             .unwrap_or_else(PersonalizationService::disabled);
 
+        let event_producer = EventProducer::empty();
+
         actix_web::test::init_service(create_app(
             ServicesData {
                 index_scheduler: self.index_scheduler.clone().into(),
@@ -196,6 +199,7 @@ impl Service {
                 logs_route_handle: Data::new(route_layer_handle),
                 logs_stderr_handle: Data::new(stderr_layer_handle),
                 analytics: Data::new(Analytics::no_analytics()),
+                event_producer: Data::new(event_producer),
             },
             self.options.clone(),
             true,

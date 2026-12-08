@@ -2,6 +2,8 @@
 pub mod community_edition;
 #[cfg(feature = "enterprise")]
 pub mod enterprise_edition;
+use std::sync::LazyLock;
+
 use actix_http::header::CONTENT_TYPE;
 use actix_http::uri::PathAndQuery;
 use actix_web::HttpRequest;
@@ -16,14 +18,37 @@ pub use enterprise_edition::{
 mod body;
 mod error;
 
-pub use body::Body;
+pub use body::{Body, EmptyBody, FixedBody};
 pub use error::{ProxyError, ReqwestErrorWithoutUrl};
 
 pub trait Endpoint {
     fn content_type(&self) -> Option<&[u8]>;
     fn method(&self) -> http_client::reqwest::Method;
-    fn path_and_query(&self) -> PathAndQuery;
+    fn path_and_query(&self) -> &PathAndQuery;
 }
+
+pub struct ManualEndpoint {
+    pub content_type: Option<Vec<u8>>,
+    pub method: http_client::reqwest::Method,
+    pub path_and_query: Option<PathAndQuery>,
+}
+
+impl Endpoint for ManualEndpoint {
+    fn content_type(&self) -> Option<&[u8]> {
+        self.content_type.as_deref()
+    }
+
+    fn method(&self) -> http_client::reqwest::Method {
+        self.method.clone()
+    }
+
+    fn path_and_query(&self) -> &PathAndQuery {
+        self.path_and_query.as_ref().unwrap_or_else(|| &ROOT_PATH_AND_QUERY)
+    }
+}
+
+static ROOT_PATH_AND_QUERY: LazyLock<PathAndQuery> =
+    LazyLock::new(|| PathAndQuery::from_static("/"));
 
 impl Endpoint for HttpRequest {
     fn content_type(&self) -> Option<&[u8]> {
@@ -34,8 +59,8 @@ impl Endpoint for HttpRequest {
         from_old_http_method(self.method())
     }
 
-    fn path_and_query(&self) -> PathAndQuery {
-        self.uri().path_and_query().cloned().unwrap_or_else(|| PathAndQuery::from_static("/"))
+    fn path_and_query(&self) -> &PathAndQuery {
+        self.uri().path_and_query().unwrap_or_else(|| &ROOT_PATH_AND_QUERY)
     }
 }
 
@@ -81,7 +106,7 @@ impl<'a, E: Endpoint> Endpoint for OverrideEndpoint<'a, E> {
         self.method.clone().unwrap_or_else(|| self.endpoint.method())
     }
 
-    fn path_and_query(&self) -> PathAndQuery {
-        self.path_and_query.clone().unwrap_or_else(|| self.endpoint.path_and_query())
+    fn path_and_query(&self) -> &PathAndQuery {
+        self.path_and_query.as_ref().unwrap_or_else(|| self.endpoint.path_and_query())
     }
 }

@@ -27,6 +27,8 @@ enum AutobatchKind {
     IndexSwap,
     DsrUpdate,
     DsrClear,
+    ProfileUpdate,
+    ProfileClear,
 }
 
 impl AutobatchKind {
@@ -72,6 +74,8 @@ impl From<KindWithContent> for AutobatchKind {
             KindWithContent::IndexSwap { .. } => AutobatchKind::IndexSwap,
             KindWithContent::DsrUpdate { .. } => AutobatchKind::DsrUpdate,
             KindWithContent::DsrClear => AutobatchKind::DsrClear,
+            KindWithContent::ProfileClear {} => AutobatchKind::ProfileClear,
+            KindWithContent::ProfileUpdate { .. } => AutobatchKind::ProfileUpdate,
             KindWithContent::IndexCompaction { .. }
             | KindWithContent::TaskCancelation { .. }
             | KindWithContent::TaskDeletion { .. }
@@ -79,6 +83,7 @@ impl From<KindWithContent> for AutobatchKind {
             | KindWithContent::Export { .. }
             | KindWithContent::UpgradeDatabase { .. }
             | KindWithContent::NetworkTopologyChange(_)
+            | KindWithContent::VerbUpdate(_)
             | KindWithContent::SnapshotCreation => {
                 panic!("The autobatcher should never be called with tasks with special priority or that don't apply to an index.")
             }
@@ -129,6 +134,12 @@ pub enum BatchKind {
     },
     DsrClear {
         ids: Vec<TaskId>,
+    },
+    ProfileUpdate {
+        tasks: Vec<u32>,
+    },
+    ProfileClear {
+        tasks: Vec<u32>,
     },
 }
 
@@ -243,7 +254,9 @@ impl BatchKind {
                 allow_index_creation,
             ),
             K::DsrUpdate => (Continue(BatchKind::DsrUpdate { rules: vec![task_id] }), true),
+            K::ProfileUpdate => (Continue(BatchKind::ProfileUpdate { tasks: vec![task_id] }), true),
             K::DsrClear => (Continue(BatchKind::DsrClear { ids: vec![task_id] }), false),
+            K::ProfileClear => (Continue(BatchKind::ProfileClear { tasks: vec![task_id] }), false),
         }
     }
 
@@ -348,6 +361,11 @@ impl BatchKind {
                 ids.push(id);
                 Continue(BatchKind::DsrClear { ids })
             }
+            // can batch profile clear with itself
+            (
+                BatchKind::ProfileClear { mut tasks },
+                K::ProfileClear
+            )=>{tasks.push(id);Continue(BatchKind::ProfileClear { tasks })}
             // can batch any DSR update with a DSR clear, resulting in a DSR clear
             (
                 BatchKind::DsrUpdate { mut rules },
@@ -356,20 +374,35 @@ impl BatchKind {
                 rules.push(id);
                 Continue(BatchKind::DsrClear { ids: rules })
             }
+            // can batch any profile update with a profile clear, resulting in a profile clear
+            (
+                BatchKind::ProfileUpdate{mut tasks},
+                K::ProfileClear
+            )=>{
+                tasks.push(id);
+                Continue(BatchKind::ProfileClear { tasks })
+                }
             // cannot batch anything else with a DSR clear
             (
                 this @ BatchKind::DsrClear { .. },
-                K::DocumentClear | K::DocumentDeletion { .. }  | K::DocumentImport { .. }  | K::IndexDeletion | K::Settings { .. } | K::DsrUpdate
+                K::DocumentClear | K::DocumentDeletion { .. }  | K::DocumentImport { .. }  | K::IndexDeletion | K::Settings { .. } | K::DsrUpdate | K::ProfileUpdate | K::ProfileClear
             ) => {
                 Break((this, BatchStopReason::TaskKindCannotBeBatched { kind: meilisearch_types::tasks::Kind::DsrClear }))
             }
-            // cannot autobatch doc ops with DSR update or clear
+            // cannot batch anything else with a profile clear
+            (
+                this @ BatchKind::ProfileClear{..},
+                K::DocumentClear | K::DocumentDeletion { .. }|K::DocumentImport{..}|K::IndexDeletion|K::Settings{..}|K::DsrUpdate|K::ProfileUpdate|K::DsrClear
+            )=>{
+                Break((this, BatchStopReason::TaskKindCannotBeBatched { kind:meilisearch_types::tasks::Kind::ProfileClear }))
+            }
+            // cannot autobatch doc ops with DSR update, clear and profile updates
             (
                 this @ (BatchKind::DocumentClear { .. } | BatchKind::DocumentOperation { .. } |  BatchKind::DocumentDeletion { .. }),
-                K::DsrUpdate | K::DsrClear,
+                K::DsrUpdate | K::DsrClear | K::ProfileUpdate | K::ProfileClear,
             ) => Break((this, BatchStopReason::DocumentOperationWithDsrUpdate { id })),
-            // cannot autobatch settings with DSR
-            (this @ (BatchKind::ClearAndSettings { .. } | BatchKind::Settings {..}), K::DsrUpdate | K::DsrClear) => Break((this, BatchStopReason::SettingsWithDsrUpdate {id})),
+            // cannot autobatch settings with DSR and profile updates
+            (this @ (BatchKind::ClearAndSettings { .. } | BatchKind::Settings {..}), K::DsrUpdate | K::DsrClear | K::ProfileUpdate | K::ProfileClear) => Break((this, BatchStopReason::SettingsWithDsrUpdate {id})),
             (
                 BatchKind::DocumentOperation { allow_index_creation: _, primary_key: _, mut operation_ids },
                 K::DocumentClear,
@@ -390,10 +423,22 @@ impl BatchKind {
             // we cannot autobatch DSR with other kinds of batches
             (
                 batch @ BatchKind::DsrUpdate { .. },
-                K::DocumentClear | K::DocumentDeletion { .. }  | K::DocumentImport { .. }  | K::IndexDeletion | K::Settings { .. }
+                K::DocumentClear | K::DocumentDeletion { .. }  | K::DocumentImport { .. }  | K::IndexDeletion | K::Settings { .. } | K::ProfileUpdate | K::ProfileClear
             ) => {
                 Break((batch, BatchStopReason::TaskKindCannotBeBatched { kind: meilisearch_types::tasks::Kind::DsrUpdate }))
             }
+            // we can autobatch profile updates with themselves
+            (
+                BatchKind::ProfileUpdate { mut tasks },
+                K::ProfileUpdate
+                )=>{tasks.push(id);Continue(BatchKind::ProfileUpdate { tasks })}
+            // we cannot autobatch profile with other kinds of batches
+            (
+                batch @ BatchKind::ProfileUpdate { .. },
+                K::DocumentClear | K::DocumentDeletion { .. } | K::DocumentImport { .. } | K::IndexDeletion | K::Settings { .. } | K::DsrUpdate | K::DsrClear
+            ) => {
+                Break((batch, BatchStopReason::TaskKindCannotBeBatched { kind: meilisearch_types::tasks::Kind::ProfileUpdate }))
+                }
             // we can autobatch different kind of document operations and mix replacements with updates
             (
                 BatchKind::DocumentOperation { allow_index_creation, primary_key: _, mut operation_ids },
