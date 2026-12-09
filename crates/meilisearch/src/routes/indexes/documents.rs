@@ -1324,6 +1324,10 @@ impl<Method: AggregateMethod> Aggregate for DocumentsAggregator<Method> {
 /// **Note:** Use the reserved `_geo` object to add geo coordinates: `{"lat": 48.8566, "lng": 2.3522}`.
 ///
 /// For a partial update see [add or update documents route](/docs/reference/api/documents/add-or-update-documents).
+///
+/// Retrying with the same payload enqueues another task that leaves the documents in the same
+/// state. To check whether a first request was enqueued, set `customMetadata` and look for it in
+/// the tasks returned by `GET /tasks`.
 
 #[routes::path(
     security(("Bearer" = ["documents.add", "documents.*", "*"])),
@@ -1436,6 +1440,10 @@ pub async fn replace_documents(
 /// **Note:** Use the reserved `_geo` object to add geo coordinates: `{"lat": 48.8566, "lng": 2.3522}`.
 ///
 /// To completely overwrite a document, see [add or replace documents route](/docs/reference/api/documents/add-or-replace-documents).
+///
+/// Retrying with the same payload enqueues another task that leaves the documents in the same
+/// state. To check whether a first request was enqueued, set `customMetadata` and look for it in
+/// the tasks returned by `GET /tasks`.
 
 #[routes::path(
     security(("Bearer" = ["documents.add", "documents.*", "*"])),

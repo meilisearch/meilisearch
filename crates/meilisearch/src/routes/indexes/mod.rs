@@ -204,6 +204,9 @@ impl Aggregate for IndexCreatedAggregate {
 /// Create a new index with an optional [primary key](https://www.meilisearch.com/docs/learn/getting_started/primary_key).
 ///
 /// If no primary key is provided, Meilisearch will [infer one](https://www.meilisearch.com/docs/learn/getting_started/primary_key#meilisearch-guesses-your-primary-key) from the first batch of documents.
+///
+/// Retrying is safe: if the index already exists, the task of the second request fails with
+/// `index_already_exists`.
 #[routes::path(
     security(("Bearer" = ["indexes.create", "indexes.*", "*"])),
     request_body = IndexCreateRequest,

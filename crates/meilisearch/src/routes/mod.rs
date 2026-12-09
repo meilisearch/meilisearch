@@ -118,7 +118,7 @@ mod webhooks;
         (name = "Version", description = "Returns the version of the running Meilisearch instance."),
         (name = "Backups", description = "Create snapshots and dumps of a Meilisearch instance."),
         (name = "Export", description = "Export documents and settings from this instance to a remote Meilisearch server."),
-        (name = "Async task management", description = "Routes for listing and managing batches and tasks (asynchronous operations)."),
+        (name = "Async task management", description = "Routes for listing and managing batches and tasks (asynchronous operations).\n\nRequests that answer `202` enqueue a task and return its `taskUid`. Retrying such a request enqueues another task, so after an uncertain result, check `GET /tasks` before retrying."),
     ),
     modifiers(&OpenApiAuth),
     servers((
