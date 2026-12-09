@@ -263,6 +263,8 @@ pub async fn get_api_key(
 ///
 /// **Note:** Only `name` and `description` can be updated. The fields `actions`, `indexes`,
 /// `expiresAt`, and `uid` cannot be modified after key creation.
+///
+/// Retrying with the same body gives the same result.
 #[routes::path(
     security(("Bearer" = ["keys.update", "keys.*", "*"])),
     params(("key" = String, Path, format = Password, example = "7b198a7f-52a0-4188-8762-9ad93cd608b2", description = "The `uid` or `key` field of an existing API key.", nullable = false)),

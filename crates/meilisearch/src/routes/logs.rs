@@ -406,6 +406,8 @@ pub struct UpdateStderrLogs {
 /// Configure at runtime the level of the console logs written to stderr (e.g. debug, info, warn, error).
 ///
 /// This route requires the `logsRoute` experimental feature. See [how to enable experimental features](https://www.meilisearch.com/docs/capabilities/platform/management/experimental_features).
+///
+/// Retrying with the same body gives the same result.
 #[routes::path(
     request_body = UpdateStderrLogs,
     security(("Bearer" = ["metrics.get", "metrics.*", "*"])),

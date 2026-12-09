@@ -258,6 +258,10 @@ impl Aggregate for PatchNetworkAnalytics {
 /// Add or remove remote nodes from the network. Changes apply to the current instance’s view of the cluster.
 ///
 /// This route requires the `network` experimental feature. See [how to enable experimental features](https://www.meilisearch.com/docs/capabilities/platform/management/experimental_features).
+///
+/// Without a leader, retrying with the same body gives the same result. With a leader, the request
+/// enqueues a network topology change, and a second request fails with `unprocessed_network_task`
+/// while that task is enqueued or processing.
 #[routes::path(
     request_body = Network,
     security(("Bearer" = ["network.update", "*"])),
@@ -298,6 +302,8 @@ async fn patch_network(
 /// The route is mostly used internally when sending a PATCH to the network, but is accessible for manual control as well.
 ///
 /// This route requires the `network` experimental feature. See [how to enable experimental features](https://www.meilisearch.com/docs/capabilities/platform/management/experimental_features).
+///
+/// Sending the same message again does not change the network task further.
 #[routes::path(
     request_body = route::NetworkChange,
     security(("Bearer" = ["network.update", "*"])),

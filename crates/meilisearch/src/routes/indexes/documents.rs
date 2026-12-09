@@ -1736,6 +1736,8 @@ async fn copy_body_to_file(
 /// Delete documents by batch
 ///
 /// Delete multiple documents in one request by providing an array of [primary key](https://www.meilisearch.com/docs/learn/getting_started/primary_key) values.
+///
+/// Retrying with the same body enqueues another task that gives the same result.
 #[routes::path(
     security(("Bearer" = ["documents.delete", "documents.*", "*"])),
     params(
@@ -1844,6 +1846,8 @@ pub struct DocumentDeletionByFilter {
 /// Delete documents by filter
 ///
 /// Delete all documents in the index that match the given filter expression.
+///
+/// Retrying with the same body enqueues another task that gives the same result.
 #[routes::path(
     security(("Bearer" = ["documents.delete", "documents.*", "*"])),
     params(

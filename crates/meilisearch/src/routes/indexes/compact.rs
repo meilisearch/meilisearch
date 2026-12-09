@@ -23,6 +23,8 @@ pub struct CompactApi;
 /// Trigger a compaction process on the specified index.
 ///
 /// Compaction reorganizes the index database to reclaim space and improve read performance.
+///
+/// Retrying enqueues another compaction of the index, with the same result.
 #[routes::path(
     security(("Bearer" = ["indexes.compact", "*"])),
     no_request_body,

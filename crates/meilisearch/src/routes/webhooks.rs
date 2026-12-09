@@ -403,6 +403,8 @@ async fn post_webhook(
 /// Update webhook
 ///
 /// Update the URL or headers of an existing webhook identified by its UUID.
+///
+/// Retrying with the same body gives the same result.
 #[routes::path(
     request_body = WebhookSettings,
     security(("Bearer" = ["webhooks.update", "webhooks.*", "*"])),

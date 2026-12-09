@@ -58,6 +58,9 @@ pub struct TaskCompactionSummary {
 /// safely resume normal writes.
 ///
 /// This route requires the `taskQueueCompactionRoute` experimental feature. See [how to enable experimental features](https://www.meilisearch.com/docs/capabilities/platform/management/experimental_features).
+///
+/// Do not retry: after a successful compaction, the task queue stays locked until the instance
+/// restarts, so a second request does not complete. `GET /health` answers `mustRestart` in that state.
 #[routes::path(
     security(("Bearer" = ["tasks.compact", "tasks.*", "*"])),
     no_request_body,

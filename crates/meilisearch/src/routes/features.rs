@@ -222,6 +222,8 @@ impl Aggregate for PatchExperimentalFeatureAnalytics {
 /// Configure experimental features
 ///
 /// Enable or disable experimental features at runtime.
+///
+/// Retrying with the same body gives the same result.
 #[routes::path(
     security(("Bearer" = ["experimental_features.update", "experimental_features.*", "*"])),
     request_body = RuntimeTogglableFeatures,

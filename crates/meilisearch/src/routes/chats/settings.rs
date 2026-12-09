@@ -93,6 +93,8 @@ pub async fn get_settings(
 /// and missing fields are left unchanged.
 ///
 /// This route requires the `chatCompletions` experimental feature. See [how to enable experimental features](https://www.meilisearch.com/docs/capabilities/platform/management/experimental_features).
+///
+/// Retrying with the same body gives the same result.
 #[routes::path(
     security(("Bearer" = ["chats.settings.update", "*"])),
     request_body = ChatWorkspaceSettings,
