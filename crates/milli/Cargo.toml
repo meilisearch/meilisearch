@@ -26,7 +26,6 @@ crossbeam-channel = "0.5.16"
 ureq = { version = "3.4.0", features = ["json"] }
 deserr = "0.6.4"
 either = { version = "1.17.0", features = ["serde"] }
-flatten-serde-json = { path = "../flatten-serde-json" }
 fst = "0.4.7"
 fxhash = "0.2.1"
 geojson = "0.24.2"
@@ -41,7 +40,6 @@ heed = { version = "0.23.0", default-features = false, features = [
 ] }
 http-client = { path = "../http-client" }
 indexmap = { version = "2.14.0", features = ["serde", "rayon"] }
-json-depth-checker = { path = "../json-depth-checker" }
 levenshtein_automata = { version = "0.2.1", features = ["fst_automaton"] }
 memchr = "2.8.3"
 memmap2 = "0.9.11"

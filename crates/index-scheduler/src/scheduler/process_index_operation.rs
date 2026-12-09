@@ -15,11 +15,11 @@ use meilisearch_types::milli::progress::{EmbedderStats, Progress};
 use meilisearch_types::milli::update::new::indexer::{
     self, IndexOperations, Payload, UpdateByFunction,
 };
-use meilisearch_types::milli::update::{DocumentAdditionResult, Setting};
+use meilisearch_types::milli::update::{ChannelCongestion, DocumentAdditionResult, Setting};
 use meilisearch_types::milli::vector::RuntimeEmbedders;
 use meilisearch_types::milli::{
-    self, ChannelCongestion, FaultSource, FilterFeatures, FilterableAttributesFeatures,
-    FilterableAttributesPatterns, FilterableAttributesRule, MustStopProcessing,
+    self, FaultSource, FilterFeatures, FilterableAttributesFeatures, FilterableAttributesPatterns,
+    FilterableAttributesRule, MustStopProcessing,
 };
 use meilisearch_types::network::Network;
 use meilisearch_types::settings::{apply_settings_to_builder, Settings, TypoSettings};

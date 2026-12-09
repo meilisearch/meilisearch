@@ -1294,9 +1294,6 @@ impl ErrorCode for milli::Error {
                 UserError::InvalidGeoField { .. } | UserError::GeoJsonError(_) => {
                     Code::InvalidDocumentGeoField
                 }
-                UserError::UnsupportedSettingForLegacyIndexer { .. } => {
-                    Code::UnsupportedSettingForLegacyIndexer
-                }
                 UserError::InvalidVectorDimensions { .. }
                 | UserError::InvalidIndexingVectorDimensions { .. } => {
                     Code::InvalidVectorDimensions

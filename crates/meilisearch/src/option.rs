@@ -14,8 +14,10 @@ use byte_unit::{Byte, ParseError, UnitType};
 use clap::Parser;
 use itertools::Itertools as _;
 use meilisearch_types::features::InstanceTogglableFeatures;
-use meilisearch_types::milli::update::{S3SnapshotOptions, StaticIndexerConfig};
-use meilisearch_types::milli::{EmbedderFailureModes, ThreadPoolNoAbortBuilder};
+use meilisearch_types::milli::update::{
+    EmbedderFailureModes, S3SnapshotOptions, StaticIndexerConfig,
+};
+use meilisearch_types::milli::ThreadPoolNoAbortBuilder;
 use rustls::server::{ServerSessionMemoryCache, WebPkiClientVerifier};
 use rustls::RootCertStore;
 use rustls_pemfile::{certs, ec_private_keys, rsa_private_keys};
@@ -56,8 +58,6 @@ const MEILI_EXPERIMENTAL_ENABLE_TASKS_STREAMING_ROUTE: &str =
 const MEILI_UPGRADE_DB: &str = "MEILI_UPGRADE_DB";
 const MEILI_EXPERIMENTAL_ENABLE_LOGS_ROUTE: &str = "MEILI_EXPERIMENTAL_ENABLE_LOGS_ROUTE";
 const MEILI_EXPERIMENTAL_CONTAINS_FILTER: &str = "MEILI_EXPERIMENTAL_CONTAINS_FILTER";
-const MEILI_EXPERIMENTAL_NO_EDITION_2024_FOR_SETTINGS: &str =
-    "MEILI_EXPERIMENTAL_NO_EDITION_2024_FOR_SETTINGS";
 const MEILI_EXPERIMENTAL_CONFIG_EMBEDDER_FAILURE_MODES: &str =
     "MEILI_EXPERIMENTAL_CONFIG_EMBEDDER_FAILURE_MODES";
 const MEILI_EXPERIMENTAL_ENABLE_METRICS: &str = "MEILI_EXPERIMENTAL_ENABLE_METRICS";
@@ -833,14 +833,6 @@ pub struct IndexerOpts {
     #[serde(skip)]
     pub skip_index_budget: bool,
 
-    /// Experimental no edition 2024 for settings feature. For more information,
-    /// see: <https://github.com/orgs/meilisearch/discussions/847>
-    ///
-    /// Enables the experimental no edition 2024 for settings feature.
-    #[clap(long, env = MEILI_EXPERIMENTAL_NO_EDITION_2024_FOR_SETTINGS)]
-    #[serde(default)]
-    pub experimental_no_edition_2024_for_settings: bool,
-
     /// Experimental embedder failure modes feature.
     ///
     #[clap(long, env = MEILI_EXPERIMENTAL_CONFIG_EMBEDDER_FAILURE_MODES)]
@@ -855,7 +847,6 @@ impl IndexerOpts {
             max_indexing_memory,
             max_indexing_threads,
             skip_index_budget: _,
-            experimental_no_edition_2024_for_settings,
             experimental_config_embedder_failure_modes,
         } = self;
         if let Some(max_indexing_memory) = max_indexing_memory.0 {
@@ -868,12 +859,6 @@ impl IndexerOpts {
             export_to_env_if_not_present(
                 MEILI_MAX_INDEXING_THREADS,
                 max_indexing_threads.to_string(),
-            );
-        }
-        if experimental_no_edition_2024_for_settings {
-            export_to_env_if_not_present(
-                MEILI_EXPERIMENTAL_NO_EDITION_2024_FOR_SETTINGS,
-                experimental_no_edition_2024_for_settings.to_string(),
             );
         }
         if let Some(experimental_config_embedder_failure_modes) =
@@ -895,7 +880,6 @@ impl TryFrom<&IndexerOpts> for StaticIndexerConfig {
             max_indexing_memory,
             max_indexing_threads,
             skip_index_budget,
-            experimental_no_edition_2024_for_settings,
             experimental_config_embedder_failure_modes,
         } = other;
 
@@ -914,7 +898,6 @@ impl TryFrom<&IndexerOpts> for StaticIndexerConfig {
             max_threads: max_indexing_threads.0,
             max_positions_per_attributes: None,
             skip_index_budget: *skip_index_budget,
-            experimental_no_edition_2024_for_settings: *experimental_no_edition_2024_for_settings,
             chunk_compression_type: Default::default(),
             chunk_compression_level: Default::default(),
             documents_chunk_size: Default::default(),

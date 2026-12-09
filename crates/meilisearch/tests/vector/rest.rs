@@ -2481,14 +2481,6 @@ async fn revoked_api_key() {
 
 #[actix_rt::test]
 async fn embedder_failure_filtering() {
-    // skip the test if we are using the legacy indexer
-    if std::env::var_os("MEILI_EXPERIMENTAL_NO_EDITION_2024_FOR_SETTINGS")
-        .map(|x| std::str::FromStr::from_str(&x.into_string().unwrap()).unwrap())
-        .unwrap_or(false)
-    {
-        return;
-    }
-
     let (_mock, setting, unrevocable_settings, revoked) = create_mock_with_revocable_key().await;
 
     let server = Server::new().await;

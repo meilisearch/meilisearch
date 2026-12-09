@@ -212,7 +212,6 @@ struct Infos {
     experimental_task_queue_compaction_route: bool,
     experimental_composite_embedders: bool,
     experimental_embedding_cache_entries: usize,
-    experimental_no_edition_2024_for_settings: bool,
     experimental_foreign_keys: bool,
     experimental_legacy_search: bool,
     experimental_personalization: bool,
@@ -312,7 +311,6 @@ impl Infos {
             max_indexing_memory,
             max_indexing_threads,
             skip_index_budget: _,
-            experimental_no_edition_2024_for_settings,
             experimental_config_embedder_failure_modes,
         } = indexer_options;
 
@@ -393,7 +391,6 @@ impl Infos {
             ssl_require_auth,
             ssl_resumption,
             ssl_tickets,
-            experimental_no_edition_2024_for_settings,
             experimental_personalization: experimental_personalization_api_key.is_some(),
             experimental_config_embedder_failure_modes: ignore_embedder_failure
                 || experimental_config_embedder_failure_modes.is_some(),

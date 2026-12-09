@@ -18,25 +18,6 @@ impl<'t, 'i> WordsPrefixesFst<'t, 'i> {
         WordsPrefixesFst { wtxn, index, threshold: 100, max_prefix_length: 4 }
     }
 
-    /// Set the number of words required to make a prefix be part of the words prefixes
-    /// database. If a word prefix is supposed to match more than this number of words in the
-    /// dictionary, therefore this prefix is added to the words prefixes datastructures.
-    ///
-    /// Default value is 100.
-    pub fn threshold(&mut self, value: usize) -> &mut Self {
-        self.threshold = value;
-        self
-    }
-
-    /// Set the maximum length of prefixes in bytes.
-    ///
-    /// Default value is `4` bytes. This value must be between 1 and 25 will be clamped
-    /// to these bounds, otherwise.
-    pub fn max_prefix_length(&mut self, value: usize) -> &mut Self {
-        self.max_prefix_length = value;
-        self
-    }
-
     #[tracing::instrument(
         level = "trace",
         skip_all,

@@ -1,5 +1,4 @@
 mod builder;
-mod enriched;
 pub mod geo_sort;
 mod primary_key;
 mod reader;
@@ -12,7 +11,6 @@ use std::str::Utf8Error;
 
 use bimap::BiHashMap;
 pub use builder::DocumentsBatchBuilder;
-pub use enriched::{EnrichedDocument, EnrichedDocumentsBatchCursor, EnrichedDocumentsBatchReader};
 use obkv::KvReader;
 pub use primary_key::{
     validate_document_id_str, validate_document_id_value, DocumentIdExtractionError, FieldIdMapper,
