@@ -332,6 +332,9 @@ async fn get_webhook(
 /// Create webhook
 ///
 /// Register a new webhook to receive task completion notifications. You can optionally set custom headers (e.g. for authentication) and configure the callback URL.
+///
+/// Do not retry blindly: every request creates a webhook with a new `uuid`, so a second request
+/// registers the callback URL twice. After an uncertain result, list webhooks with `GET /webhooks`.
 #[routes::path(
     request_body = WebhookSettings,
     security(("Bearer" = ["webhooks.create", "webhooks.*", "*"])),

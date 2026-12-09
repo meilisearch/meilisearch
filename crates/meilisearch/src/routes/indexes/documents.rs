@@ -2002,6 +2002,9 @@ impl Aggregate for EditDocumentsByFunctionAggregator {
 /// Use a [RHAI function](https://rhai.rs/book/engine/hello-world.html) to edit one or more documents directly in Meilisearch. The function receives each document and returns the modified document.
 ///
 /// This route requires the `editDocumentsByFunction` experimental feature. See [how to enable experimental features](https://www.meilisearch.com/docs/capabilities/platform/management/experimental_features).
+///
+/// Do not retry blindly: a second request applies the function again to the documents it edited.
+/// After an uncertain result, check the task with `GET /tasks` first.
 #[routes::path(
     security(("Bearer" = ["documents.*", "*"])),
     params(
