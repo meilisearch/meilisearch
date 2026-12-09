@@ -12,7 +12,6 @@ members = [
     "crates/permissive-json-pointer",
     "crates/milli",
     "crates/filter-parser",
-    "crates/json-depth-checker",
     "crates/fuzzers",
     "crates/tracing-trace",
     "crates/xtask",
