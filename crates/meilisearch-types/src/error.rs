@@ -560,7 +560,7 @@ InvalidNetworkUrl                              , InvalidRequest       , BAD_REQU
 "One of the remotes in the [network object](/reference/api/network/get-network) contains a `url` that is not a string." ;
 
 InvalidSearchAttributesToSearchOn              , InvalidRequest       , BAD_REQUEST,
-"The value passed to [`attributesToSearchOn`](/reference/api/search/search-with-post#body-attributes-to-search-on) is invalid. `attributesToSearchOn` accepts an array of strings indicating document attributes. Attributes given to `attributesToSearchOn` must be present in the [`searchableAttributes` list](/capabilities/full_text_search/how_to/configure_displayed_attributes#the-searchableattributes-list)." ;
+"The value passed to [`attributesToSearchOn`](/reference/api/search/search-with-post#body-attributes-to-search-on) is invalid. `attributesToSearchOn` accepts an array of strings indicating document attributes. Attributes given to `attributesToSearchOn` must be present in the [`searchableAttributes` list](/capabilities/full_text_search/how_to/configure_searchable_attributes)." ;
 
 InvalidSearchAttributesToCrop                  , InvalidRequest       , BAD_REQUEST,
 "The [`attributesToCrop`](/reference/api/search/search-with-post#body-attributes-to-crop) parameter is invalid. It should be an array of strings, a string, or set to `null`." ;
@@ -722,7 +722,7 @@ InvalidSearchMediaAndVector                    , InvalidRequest       , BAD_REQU
 "The search query contains non-`null` values for both [`media`](/reference/api/search/search-with-post#body-media) and [`vector`](/reference/api/search/search-with-post#body-vector-one-of-0). These two parameters are mutually exclusive, since `media` generates vector embeddings via the embedder configured in `hybrid`." ;
 
 InvalidSettingsDisplayedAttributes             , InvalidRequest       , BAD_REQUEST,
-"The value of [displayed attributes](/capabilities/full_text_search/how_to/configure_displayed_attributes#displayed-fields) is invalid. It should be an empty array, an array of strings, or set to `null`." ;
+"The value of [displayed attributes](/capabilities/full_text_search/how_to/configure_displayed_attributes) is invalid. It should be an empty array, an array of strings, or set to `null`." ;
 
 InvalidSettingsDistinctAttribute               , InvalidRequest       , BAD_REQUEST,
 "The value of [distinct attributes](/capabilities/full_text_search/how_to/configure_distinct_attribute) is invalid. It should be a string or set to `null`." ;
