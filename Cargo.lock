@@ -2264,14 +2264,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "flatten-serde-json"
-version = "1.60.0"
-dependencies = [
- "criterion",
- "serde_json",
-]
-
-[[package]]
 name = "float8"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
