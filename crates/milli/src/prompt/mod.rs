@@ -9,13 +9,11 @@ use std::fmt::Debug;
 use std::num::NonZeroUsize;
 
 use bumpalo::Bump;
-pub(crate) use document::{Document, ParseableDocument};
+pub(crate) use document::ParseableDocument;
 use error::{NewPromptError, RenderPromptError};
 pub use fields::{BorrowedFields, OwnedFields};
 
 pub use self::context::Context;
-use crate::fields_ids_map::metadata::FieldIdMapWithMetadata;
-use crate::update::del_add::DelAdd;
 use crate::GlobalFieldsIdsMap;
 
 pub struct Prompt {
@@ -136,36 +134,6 @@ impl Prompt {
         Ok(std::str::from_utf8(rendered.into_bump_slice())
             .expect("render can only write UTF-8 because all inputs and processing preserve utf-8"))
     }
-
-    pub fn render_kvdeladd(
-        &self,
-        document: &obkv::KvReaderU16,
-        side: DelAdd,
-        field_id_map: &FieldIdMapWithMetadata,
-    ) -> Result<String, RenderPromptError> {
-        let document = Document::new(document, side, field_id_map.as_fields_ids_map());
-        let fields = OwnedFields::new(&document, field_id_map);
-        let context = Context::new(&document, &fields);
-
-        let mut rendered =
-            self.template.render(&context).map_err(RenderPromptError::missing_context)?;
-        if let Some(max_bytes) = self.max_bytes {
-            truncate(&mut rendered, max_bytes.get());
-        }
-        Ok(rendered)
-    }
-}
-
-fn truncate(s: &mut String, max_bytes: usize) {
-    if max_bytes >= s.len() {
-        return;
-    }
-    for i in (0..=max_bytes).rev() {
-        if s.is_char_boundary(i) {
-            s.truncate(i);
-            break;
-        }
-    }
 }
 
 #[cfg(test)]
@@ -173,7 +141,6 @@ mod test {
     use super::Prompt;
     use crate::error::FaultSource;
     use crate::prompt::error::{NewPromptError, NewPromptErrorKind};
-    use crate::prompt::truncate;
 
     #[test]
     fn default_template() {
@@ -244,35 +211,5 @@ mod test {
                 fault: FaultSource::User
             })
         ));
-    }
-
-    // todo: test truncation
-    #[test]
-    fn template_truncation() {
-        let mut s = "インテル ザー ビーグル".to_string();
-
-        truncate(&mut s, 42);
-        assert_eq!(s, "インテル ザー ビーグル");
-
-        assert_eq!(s.len(), 32);
-        truncate(&mut s, 32);
-        assert_eq!(s, "インテル ザー ビーグル");
-
-        truncate(&mut s, 31);
-        assert_eq!(s, "インテル ザー ビーグ");
-        truncate(&mut s, 30);
-        assert_eq!(s, "インテル ザー ビーグ");
-        truncate(&mut s, 28);
-        assert_eq!(s, "インテル ザー ビー");
-        truncate(&mut s, 26);
-        assert_eq!(s, "インテル ザー ビー");
-        truncate(&mut s, 25);
-        assert_eq!(s, "インテル ザー ビ");
-
-        assert_eq!("イ".len(), 3);
-        truncate(&mut s, 3);
-        assert_eq!(s, "イ");
-        truncate(&mut s, 2);
-        assert_eq!(s, "");
     }
 }
