@@ -109,6 +109,25 @@ pub enum RankingRuleId {
     Desc(String),
 }
 
+impl RankingRuleId {
+    /// A ranking rule that is not based on the query text.
+    pub fn sort_based(&self) -> bool {
+        match self {
+            RankingRuleId::Words
+            | RankingRuleId::Typo
+            | RankingRuleId::Proximity
+            | RankingRuleId::AttributeRank
+            | RankingRuleId::WordPosition
+            | RankingRuleId::VectorSort
+            | RankingRuleId::Exactness => false,
+            RankingRuleId::Sort
+            | RankingRuleId::GeoSort
+            | RankingRuleId::Asc(_)
+            | RankingRuleId::Desc(_) => true,
+        }
+    }
+}
+
 impl std::fmt::Display for RankingRuleId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {

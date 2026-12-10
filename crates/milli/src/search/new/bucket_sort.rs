@@ -110,7 +110,7 @@ pub fn bucket_sort<'ctx, Q: RankingRuleQueryTrait>(
     /// control to the parent (or finishing the search if not possible).
     /// Update the universes accordingly and inform the logger.
     macro_rules! back {
-        () => {
+        ($loop:lifetime) => {
             // FIXME: temporarily disabled assert: see <https://github.com/meilisearch/meilisearch/pull/4013>
             // assert!(
             //     ranking_rule_universes[cur_ranking_rule_index].is_empty(),
@@ -125,7 +125,7 @@ pub fn bucket_sort<'ctx, Q: RankingRuleQueryTrait>(
             ranking_rule_universes[cur_ranking_rule_index].clear();
             ranking_rules[cur_ranking_rule_index].end_iteration(ctx, logger);
             if cur_ranking_rule_index == 0 {
-                break;
+                break $loop;
             } else {
                 cur_ranking_rule_index -= 1;
             }
@@ -167,7 +167,7 @@ pub fn bucket_sort<'ctx, Q: RankingRuleQueryTrait>(
             _ => length,
         };
 
-    while valid_docids.len() < max_len_to_evaluate {
+    'bucket_sort: while valid_docids.len() < max_len_to_evaluate {
         // The universe for this bucket is zero, so we don't need to sort
         // anything, just go back to the parent ranking rule.
         if ranking_rule_universes[cur_ranking_rule_index].is_empty()
@@ -176,7 +176,7 @@ pub fn bucket_sort<'ctx, Q: RankingRuleQueryTrait>(
         {
             let bucket = std::mem::take(&mut ranking_rule_universes[cur_ranking_rule_index]);
             maybe_add_to_results!(bucket);
-            back!();
+            back!('bucket_sort);
             continue;
         }
 
@@ -253,7 +253,7 @@ pub fn bucket_sort<'ctx, Q: RankingRuleQueryTrait>(
                 &deadline,
             )?
             else {
-                back!();
+                back!('bucket_sort);
                 continue;
             };
             next_bucket
@@ -287,16 +287,17 @@ pub fn bucket_sort<'ctx, Q: RankingRuleQueryTrait>(
         {
             if is_below_threshold {
                 all_candidates -= &next_bucket.candidates;
-                for rru in ranking_rule_universes.iter().take(cur_ranking_rule_index + 1) {
-                    all_candidates -= rru;
-                }
 
-                return Ok(BucketSortOutput {
-                    scores: valid_scores,
-                    docids: valid_docids,
-                    all_candidates,
-                    degraded: false,
-                });
+                // We make the bucket sort go back to the first ranking rule
+                // that can find documents that passes the threshold, i.e., sorts, geo.
+                loop {
+                    all_candidates -= &ranking_rule_universes[cur_ranking_rule_index];
+                    back!('bucket_sort);
+
+                    if ranking_rules[cur_ranking_rule_index].id().sort_based() {
+                        break;
+                    }
+                }
             } else {
                 maybe_add_to_results!(next_bucket.candidates);
             }
