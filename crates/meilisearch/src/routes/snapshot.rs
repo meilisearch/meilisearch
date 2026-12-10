@@ -24,7 +24,7 @@ crate::empty_analytics!(SnapshotAnalytics, "Snapshot Created");
 ///
 /// Trigger a snapshot creation process. When complete, a snapshot file is written to the snapshot directory. The directory is created if it does not exist.
 ///
-/// Every request enqueues a new snapshot creation, so a retry writes a second snapshot file.
+/// Retrying is safe: the snapshot file always has the same name, so a new snapshot replaces the previous one. The same applies to snapshots sent to S3.
 #[routes::path(
     security(("Bearer" = ["snapshots.create", "snapshots.*", "*"])),
     no_request_body,
