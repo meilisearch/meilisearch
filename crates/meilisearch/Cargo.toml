@@ -23,7 +23,7 @@ actix-web = { version = "4.14.1", default-features = false, features = [
     "macros",
     "compress-brotli",
     "compress-gzip",
-    "cookies",
+    "cookies-0_18",
     "rustls-0_23",
 ] }
 anyhow = { version = "1.0.104", features = ["backtrace"] }
@@ -45,7 +45,7 @@ http-client = { path = "../http-client" }
 indexmap = { version = "2.14.0", features = ["serde"] }
 is-terminal = "0.4.17"
 itertools = "0.14.0"
-jsonwebtoken = { version = "10.4.0", default-features = false, features = ["rust_crypto", "hmac", "sha2", "rand"] }
+jsonwebtoken = { version = "12.0.0", default-features = false, features = ["rust_crypto"] }
 lazy_static = "1.5.0"
 liquid = "0.26.11"
 meilisearch-auth = { path = "../meilisearch-auth" }
@@ -136,7 +136,7 @@ reqwest = { version = "0.12.28", features = [
 ], default-features = false, optional = true }
 sha-1 = { version = "0.10.1", optional = true }
 static-files = { version = "0.3.1", optional = true }
-zip = { version = "6.0.0", optional = true, default-features = false, features = ["deflate-flate2"] }
+zip = { version = "9.9.0", optional = true, default-features = false, features = ["deflate-flate2"] }
 
 [features]
 default = ["meilisearch-types/all-tokenizations", "mini-dashboard"]

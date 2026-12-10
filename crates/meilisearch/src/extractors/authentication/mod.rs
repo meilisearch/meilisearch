@@ -205,8 +205,7 @@ pub mod policies {
     }
 
     fn tenant_token_validation() -> Validation {
-        let mut validation = Validation::default();
-        validation.validate_exp = false;
+        let mut validation = Validation { validate_exp: false, ..Validation::default() };
         validation.required_spec_claims.remove("exp");
         validation.algorithms = vec![Algorithm::HS256, Algorithm::HS384, Algorithm::HS512];
         validation
@@ -320,11 +319,8 @@ pub mod policies {
                 return Err(AuthError::InvalidTenantToken);
             };
 
-            let data = decode::<Claims>(
-                token,
-                &DecodingKey::from_secret(key.as_bytes()),
-                &tenant_token_validation(),
-            )?;
+            let decoding_key = DecodingKey::from_secret(key.as_bytes())?;
+            let data = decode::<Claims>(token, &decoding_key, &tenant_token_validation())?;
 
             // Check if token is expired.
             if let Some(exp) = data.claims.exp {
