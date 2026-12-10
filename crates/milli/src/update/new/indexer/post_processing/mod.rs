@@ -14,6 +14,7 @@ use crate::facet::FacetType;
 use crate::heed_codec::facet::{FacetGroupKey, FacetGroupKeyCodec};
 use crate::heed_codec::StrRefCodec;
 use crate::index::main_key::{WORDS_FST_KEY, WORDS_PREFIXES_FST_KEY};
+use crate::index::PrefixSearch;
 use crate::progress::Progress;
 use crate::update::del_add::DelAdd;
 use crate::update::facet::incremental::FacetsUpdateIncremental;
@@ -32,6 +33,9 @@ use crate::update::FacetsUpdateBulk;
 use crate::{FieldId, GlobalFieldsIdsMap, Index, Result};
 
 mod facet_bulk;
+
+#[cfg(test)]
+mod tests;
 
 #[tracing::instrument(level = "trace", skip_all, target = "indexing::post_processing")]
 pub(super) fn post_process(
@@ -52,10 +56,8 @@ pub(super) fn post_process(
     )?;
     compute_facet_search_database(index, wtxn, global_fields_ids_map, indexing_context.progress)?;
     indexing_context.progress.update_progress(IndexingStep::PostProcessingWords);
-    if let Some(prefix_data) = compute_word_fst(index, wtxn, word_delta, indexing_context.progress)?
-    {
-        compute_prefix_database(index, wtxn, word_delta, &prefix_data, indexing_context.progress)?;
-    }
+    compute_word_fst(index, wtxn, word_delta, indexing_context.progress)?;
+    compute_prefix_database(index, wtxn, word_delta, indexing_context.progress)?;
 
     Ok(())
 }
@@ -70,11 +72,17 @@ fn compute_prefix_database(
     index: &Index,
     wtxn: &mut RwTxn,
     word_delta: &WordDelta,
-    prefix_data: &PrefixData,
     progress: &Progress,
 ) -> Result<()> {
+    if word_delta.is_empty()
+        || index.prefix_search(wtxn)?.unwrap_or_default() != PrefixSearch::IndexingTime
+    {
+        return Ok(());
+    }
+
     progress.update_progress(PostProcessingWords::ComputePrefixes);
-    let prefix_fst = fst::Set::new(&prefix_data.prefixes_fst_mmap[..])?;
+    // Update the prefix databases even when the words FST has not changed.
+    let prefix_fst = index.words_prefixes_fst(wtxn)?;
     let modified = compute_prefixes(&prefix_fst, word_delta.added_or_modified_words())?;
     let deleted = compute_prefixes(&prefix_fst, word_delta.deleted_words())?;
 
@@ -110,9 +118,10 @@ pub(crate) fn compute_prefix_database_from_sources(
 }
 
 /// The words must be sorted.
-fn compute_prefixes<'a, I>(prefix_fst: &fst::Set<&[u8]>, words: I) -> Result<BTreeSet<MiniString>>
+fn compute_prefixes<'a, I, D>(prefix_fst: &fst::Set<D>, words: I) -> Result<BTreeSet<MiniString>>
 where
     I: IntoIterator<Item = &'a str>,
+    D: AsRef<[u8]>,
 {
     let mut iter = words.into_iter();
     let mut prefix_stream = prefix_fst.stream();
@@ -157,7 +166,12 @@ fn compute_word_fst(
     wtxn: &mut RwTxn,
     word_delta: &WordDelta,
     progress: &Progress,
-) -> Result<Option<PrefixData>> {
+) -> Result<()> {
+    let mut added_or_deleted_words = word_delta.added_or_deleted_words().peekable();
+    if added_or_deleted_words.peek().is_none() {
+        return Ok(());
+    }
+
     progress.update_progress(PostProcessingWords::WordFst);
 
     let words_fst = index.words_fst(wtxn)?;
@@ -166,7 +180,7 @@ fn compute_word_fst(
     word_fst_builder.with_prefix_settings(prefix_settings);
 
     // we ignore modifications when rebuilding the FST
-    for either in word_delta.added_or_deleted_words() {
+    for either in added_or_deleted_words {
         match either {
             Either::Left(added_word) => {
                 word_fst_builder.register_word(DelAdd::Addition, added_word.as_ref())?;
@@ -186,10 +200,9 @@ fn compute_word_fst(
             WORDS_PREFIXES_FST_KEY,
             &prefixes_fst_mmap,
         )?;
-        Ok(Some(PrefixData { prefixes_fst_mmap }))
-    } else {
-        Ok(None)
     }
+
+    Ok(())
 }
 
 pub fn recompute_word_fst_from_word_docids_database(
