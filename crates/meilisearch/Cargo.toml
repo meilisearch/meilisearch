@@ -45,7 +45,7 @@ http-client = { path = "../http-client" }
 indexmap = { version = "2.14.0", features = ["serde"] }
 is-terminal = "0.4.17"
 itertools = "0.14.0"
-jsonwebtoken = { version = "10.4.0", default-features = false, features = ["rust_crypto", "hmac", "sha2", "rand"] }
+jsonwebtoken = { version = "12.0.0", default-features = false, features = ["rust_crypto"] }
 lazy_static = "1.5.0"
 liquid = "0.26.11"
 meilisearch-auth = { path = "../meilisearch-auth" }
