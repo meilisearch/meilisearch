@@ -573,8 +573,8 @@ async fn invalid_tenant_token() {
 
     // The tenant token won't be recognized at all if we're not on a search route
     let claims = json!({ "tamo": "kefir" });
-    let jwt = jsonwebtoken::encode(&Header::default(), &claims, &EncodingKey::from_secret(b"tamo"))
-        .unwrap();
+    let key = EncodingKey::from_secret(b"tamo").unwrap();
+    let jwt = jsonwebtoken::encode(&Header::default(), &claims, &key).unwrap();
     let (response, status_code) =
         send_request_with_custom_auth(&app, "/indexes/dog/documents", &format!("Bearer {jwt}"))
             .await;
@@ -589,8 +589,8 @@ async fn invalid_tenant_token() {
     "###);
 
     let claims = json!({ "tamo": "kefir" });
-    let jwt = jsonwebtoken::encode(&Header::default(), &claims, &EncodingKey::from_secret(b"tamo"))
-        .unwrap();
+    let key = EncodingKey::from_secret(b"tamo").unwrap();
+    let jwt = jsonwebtoken::encode(&Header::default(), &claims, &key).unwrap();
     let (response, status_code) =
         send_request_with_custom_auth(&app, "/indexes/dog/search", &format!("Bearer {jwt}")).await;
     snapshot!(status_code, @"403 Forbidden");
@@ -605,8 +605,8 @@ async fn invalid_tenant_token() {
 
     // The error messages are not ideal but that's expected since we cannot _yet_ use deserr
     let claims = json!({ "searchRules": "kefir" });
-    let jwt = jsonwebtoken::encode(&Header::default(), &claims, &EncodingKey::from_secret(b"tamo"))
-        .unwrap();
+    let key = EncodingKey::from_secret(b"tamo").unwrap();
+    let jwt = jsonwebtoken::encode(&Header::default(), &claims, &key).unwrap();
     let (response, status_code) =
         send_request_with_custom_auth(&app, "/indexes/dog/search", &format!("Bearer {jwt}")).await;
     snapshot!(status_code, @"403 Forbidden");
@@ -621,8 +621,8 @@ async fn invalid_tenant_token() {
 
     let uuid = Uuid::nil();
     let claims = json!({ "searchRules": ["kefir"], "apiKeyUid": uuid.to_string() });
-    let jwt = jsonwebtoken::encode(&Header::default(), &claims, &EncodingKey::from_secret(b"tamo"))
-        .unwrap();
+    let key = EncodingKey::from_secret(b"tamo").unwrap();
+    let jwt = jsonwebtoken::encode(&Header::default(), &claims, &key).unwrap();
     let (response, status_code) =
         send_request_with_custom_auth(&app, "/indexes/dog/search", &format!("Bearer {jwt}")).await;
     snapshot!(status_code, @"403 Forbidden");
@@ -665,12 +665,8 @@ async fn invalid_tenant_token() {
     let key = response["key"].as_str().unwrap();
 
     let claims = json!({ "searchRules": ["doggo", "catto"], "apiKeyUid": uuid.to_string() });
-    let jwt = jsonwebtoken::encode(
-        &Header::default(),
-        &claims,
-        &EncodingKey::from_secret(key.as_bytes()),
-    )
-    .unwrap();
+    let key = EncodingKey::from_secret(key.as_bytes()).unwrap();
+    let jwt = jsonwebtoken::encode(&Header::default(), &claims, &key).unwrap();
     // Try to access an index that is not authorized by the tenant token
     let (response, status_code) =
         send_request_with_custom_auth(&app, "/indexes/dog/search", &format!("Bearer {jwt}")).await;
