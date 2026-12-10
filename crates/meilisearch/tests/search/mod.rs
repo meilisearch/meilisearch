@@ -23,8 +23,8 @@ use meili_snap::{json_string, snapshot};
 
 use crate::common::{
     shared_index_with_documents, shared_index_with_nested_documents,
-    shared_index_with_score_documents, Server, Value, DOCUMENTS, FRUITS_DOCUMENTS,
-    NESTED_DOCUMENTS, SCORE_DOCUMENTS, VECTOR_DOCUMENTS,
+    shared_index_with_score_documents, Server, Value, DOCUMENTS, DOCUMENTS_WITH_PRICES,
+    FRUITS_DOCUMENTS, NESTED_DOCUMENTS, SCORE_DOCUMENTS, VECTOR_DOCUMENTS,
 };
 use crate::json;
 
@@ -2590,4 +2590,56 @@ async fn test_skip_on_creation() {
 
     let (resp, code) = index.get_document(2, None).await;
     assert_eq!(code, 404, "{resp}");
+}
+
+/// Fixes <https://linear.app/meilisearch/issue/ENGPROD-3127>
+#[actix_rt::test]
+async fn test_ranking_score_threshold_recall() {
+    let server = Server::new_shared();
+    let index = server.unique_index();
+
+    let documents = DOCUMENTS_WITH_PRICES.clone();
+
+    index.add_documents(json!(documents), None).await;
+    // We can't really use anything else than 0ms here; otherwise, the test will get flaky.
+    let (res, _code) = index
+        .update_settings(json!({
+            "rankingRules": [
+                "price:desc",
+                "words",
+            ]
+        }))
+        .await;
+    server.wait_task(res.uid()).await.succeeded();
+
+    index
+        .search(
+            json!({
+                "q": "Captain M",
+                "attributesToRetrieve": ["title"],
+                "rankingScoreThreshold": 0.6,
+            }),
+            |response, code| {
+                snapshot!(code, @"200 OK");
+                snapshot!(json_string!(response, { ".processingTimeMs" => "[duration]", ".requestUid" => "[uuid]" }), @r###"
+                {
+                  "hits": [
+                    {
+                      "title": "Captain Mongolia"
+                    },
+                    {
+                      "title": "Captain Marvel"
+                    }
+                  ],
+                  "query": "Captain M",
+                  "processingTimeMs": "[duration]",
+                  "limit": 20,
+                  "offset": 0,
+                  "estimatedTotalHits": 2,
+                  "requestUid": "[uuid]"
+                }
+                "###);
+            },
+        )
+        .await;
 }
