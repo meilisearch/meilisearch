@@ -255,6 +255,36 @@ pub static DOCUMENTS: LazyLock<Value> = LazyLock::new(|| {
     ])
 });
 
+pub static DOCUMENTS_WITH_PRICES: LazyLock<Value> = LazyLock::new(|| {
+    json!([
+        {
+            "id": "a",
+            "title": "Captain America",
+            "price": 10,
+        },
+        {
+            "id": "b",
+            "title": "Captain Marvel",
+            "price": 12,
+        },
+        {
+            "id": "c",
+            "title": "Captain Mongolia",
+            "price": 20,
+        },
+        {
+            "id": "d",
+            "title": "Captain Train",
+            "price": 100,
+        },
+        {
+            "id": "e",
+            "title": "Captain Search",
+            "price": 123,
+        }
+    ])
+});
+
 pub async fn shared_index_with_documents() -> &'static Index<'static, Shared> {
     static INDEX: OnceCell<Index<'static, Shared>> = OnceCell::const_new();
     INDEX.get_or_init(|| async {
