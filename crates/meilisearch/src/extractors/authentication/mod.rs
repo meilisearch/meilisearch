@@ -205,8 +205,7 @@ pub mod policies {
     }
 
     fn tenant_token_validation() -> Validation {
-        let mut validation = Validation::default();
-        validation.validate_exp = false;
+        let mut validation = Validation { validate_exp: false, ..Validation::default() };
         validation.required_spec_claims.remove("exp");
         validation.algorithms = vec![Algorithm::HS256, Algorithm::HS384, Algorithm::HS512];
         validation
