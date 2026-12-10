@@ -23,7 +23,7 @@ actix-web = { version = "4.14.1", default-features = false, features = [
     "macros",
     "compress-brotli",
     "compress-gzip",
-    "cookies",
+    "cookies-0_18",
     "rustls-0_23",
 ] }
 anyhow = { version = "1.0.104", features = ["backtrace"] }

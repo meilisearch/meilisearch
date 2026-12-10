@@ -289,7 +289,6 @@ impl ErrorCode for PayloadError {
                     aweb::error::PayloadError::EncodingCorrupted => Code::BadRequest,
                     aweb::error::PayloadError::Overflow => Code::PayloadTooLarge,
                     aweb::error::PayloadError::UnknownLength => Code::BadRequest,
-                    aweb::error::PayloadError::Http2Payload(_) => Code::BadRequest,
                     aweb::error::PayloadError::Io(_) => Code::Internal,
                     aweb::error::PayloadError::Incomplete(_) => Code::BadRequest,
                     _ => Code::Internal,
