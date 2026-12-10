@@ -204,6 +204,9 @@ impl Aggregate for IndexCreatedAggregate {
 /// Create a new index with an optional [primary key](https://www.meilisearch.com/docs/learn/getting_started/primary_key).
 ///
 /// If no primary key is provided, Meilisearch will [infer one](https://www.meilisearch.com/docs/learn/getting_started/primary_key#meilisearch-guesses-your-primary-key) from the first batch of documents.
+///
+/// Retrying is safe: if the index already exists, the task of the second request fails with
+/// `index_already_exists`.
 #[routes::path(
     security(("Bearer" = ["indexes.create", "indexes.*", "*"])),
     request_body = IndexCreateRequest,
@@ -381,6 +384,9 @@ pub struct UpdateIndexRequest {
 /// Returns an error if the index does not exist or if it already contains documents ([primary key](https://www.meilisearch.com/docs/learn/getting_started/primary_key) cannot be changed in that case).
 ///
 /// Returns an error if the API Key doesn't have access to the new provided uid.
+///
+/// Retrying with the same primary key gives the same result. After a rename, the task of a second
+/// request fails because the index no longer exists under its previous uid.
 #[routes::path(
     security(("Bearer" = ["indexes.update", "indexes.*", "*"])),
     params(("index_uid" = String, example = "movies", description = "Unique identifier of the index.", nullable = false)),

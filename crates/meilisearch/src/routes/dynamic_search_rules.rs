@@ -459,6 +459,8 @@ async fn get_target_rule(
 /// Partially update a search rule by replacing the provided fields. If the rule doesn't exist, it will be created.
 ///
 /// This route requires the `dynamicSearchRules` experimental feature. See [how to enable experimental features](https://www.meilisearch.com/docs/capabilities/platform/management/experimental_features).
+///
+/// Retrying with the same body enqueues another task that gives the same result.
 #[routes::path(
     security(("Bearer" = ["dynamicSearchRules.update", "dynamicSearchRules.*", "*"])),
     request_body = DynamicSearchRuleUpdateRequest,

@@ -24,6 +24,8 @@ crate::empty_analytics!(DumpAnalytics, "Dump Created");
 /// Create dump
 ///
 /// Trigger a dump creation process. When complete, a dump file is written to the [dump directory](https://www.meilisearch.com/docs/learn/self_hosted/configure_meilisearch_at_launch#dump-directory). The directory is created if it does not exist.
+///
+/// Every request enqueues a new dump creation, so a retry writes a second dump file.
 #[routes::path(
     no_request_body,
     security(("Bearer" = ["dumps.create", "dumps.*", "*"])),

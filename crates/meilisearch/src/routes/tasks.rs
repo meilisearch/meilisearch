@@ -354,6 +354,9 @@ impl<Method: AggregateMethod + 'static> Aggregate for TaskFilterAnalytics<Method
 ///
 /// **Tip:** You can cancel `taskCancelation` type tasks as long as they are `enqueued` or `processing`,
 /// because cancellation tasks are processed in reverse order of enqueueing.
+///
+/// Retrying enqueues another cancellation task, and its filters are evaluated again: it can also
+/// cancel tasks enqueued since the first request. To cancel exactly the same tasks, filter by `uids`.
 #[routes::path(
     security(("Bearer" = ["tasks.cancel", "tasks.*", "*"])),
     no_request_body,

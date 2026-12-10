@@ -47,7 +47,7 @@ macro_rules! make_setting_routes {
             tags(
                 (
                     name = "Settings",
-                    description = "Configure the search and indexing behavior of an index.",
+                    description = "Configure the search and indexing behavior of an index.\n\nRetrying a settings update or reset with the same body enqueues another task that leaves the settings in the same state.",
                 ),
             ),
         )]

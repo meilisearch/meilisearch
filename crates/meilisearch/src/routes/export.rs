@@ -35,6 +35,8 @@ pub struct ExportApi;
 /// Export to a remote Meilisearch
 ///
 /// Trigger an export that sends documents and settings from this instance to a remote Meilisearch server. Configure the remote URL and optional API key in the request body.
+///
+/// Every request enqueues a new export, so a retry sends the documents and settings again.
 #[routes::path(
     request_body = Export,
     security(("Bearer" = ["export", "*"])),

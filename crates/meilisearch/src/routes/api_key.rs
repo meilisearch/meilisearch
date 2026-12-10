@@ -37,6 +37,10 @@ pub struct ApiKeyApi;
 /// Create API key
 ///
 /// Create a new API key with the specified name, description, actions, and index scopes.
+///
+/// Without `uid`, Meilisearch generates one, so retrying after an uncertain result creates a
+/// second key. Set `uid` to make retries safe: a second request with the same `uid` fails with
+/// `api_key_already_exists`.
 #[routes::path(
     security(("Bearer" = ["keys.create", "keys.*", "*"])),
     request_body = CreateApiKey,
@@ -259,6 +263,8 @@ pub async fn get_api_key(
 ///
 /// **Note:** Only `name` and `description` can be updated. The fields `actions`, `indexes`,
 /// `expiresAt`, and `uid` cannot be modified after key creation.
+///
+/// Retrying with the same body gives the same result.
 #[routes::path(
     security(("Bearer" = ["keys.update", "keys.*", "*"])),
     params(("key" = String, Path, format = Password, example = "7b198a7f-52a0-4188-8762-9ad93cd608b2", description = "The `uid` or `key` field of an existing API key.", nullable = false)),
