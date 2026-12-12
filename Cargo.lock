@@ -54,6 +54,7 @@ dependencies = [
  "flate2",
  "foldhash 0.2.0",
  "futures-core",
+ "h2 0.3.27",
  "hashify",
  "http 0.2.12",
  "httparse",
@@ -7179,6 +7180,7 @@ dependencies = [
  "futures-sink",
  "libc",
  "pin-project-lite",
+ "slab",
  "tokio",
 ]
 
