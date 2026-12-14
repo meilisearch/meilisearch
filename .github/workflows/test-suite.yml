@@ -205,20 +205,6 @@ jobs:
       - name: Run cargo fmt
         run: cargo fmt --all -- --check
 
-  no-openssl:
-    name: Check that Meilisearch does not depend on openssl
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Check that Meilisearch does not depend on openssl
-        run: |
-          if cargo tree --locked --all-features --target all --prefix none | grep -E '^openssl(-sys)? '; then
-            echo "::error::Meilisearch must not depend on openssl. Run 'cargo tree --all-features --target all -i openssl' to find out why."
-            exit 1
-          fi
-
   declarative-tests:
     name: Run declarative tests
     runs-on: ubuntu-24.04-arm

@@ -1,4 +1,4 @@
-name: Check duplicated dependencies
+name: Check dependencies
 
 on:
   workflow_dispatch:
@@ -8,6 +8,18 @@ permissions:
   contents: read
 
 jobs:
+  check-no-openssl:
+    name: Check that Meilisearch does not depend on openssl
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check that Meilisearch does not depend on openssl
+        run: |
+          if cargo tree --locked --all-features --target all --prefix none | grep -E '^openssl(-sys)? '; then
+            echo "::error::Meilisearch must not depend on openssl. Run 'cargo tree --all-features --target all -i openssl' to find out why."
+            exit 1
+          fi
+
   check-duplicated-dependencies:
     name: Check duplicated dependencies
     runs-on: ubuntu-24.04
