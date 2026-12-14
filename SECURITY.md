@@ -26,6 +26,8 @@ Please include the requested information listed below (as much as you can provid
 
 This information will help us triage your report more quickly.
 
+Please check that the vulnerability has not already been reported: https://github.com/meilisearch/meilisearch/issues?q=is%3Aissue+label%3Asecurity
+
 You will receive a response from us within 72 hours. If the issue is confirmed, we will release a patch as soon as possible depending on complexity.
 
 ## Preferred languages
