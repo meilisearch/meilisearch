@@ -24,7 +24,7 @@ LABEL   org.opencontainers.image.source="https://github.com/meilisearch/meilisea
 ENV     MEILI_HTTP_ADDR 0.0.0.0:7700
 ENV     MEILI_SERVER_PROVIDER docker
 
-RUN     apk add -q --no-cache -u ca-certificates-bundle libgcc tini curl
+RUN     apk add -q --no-cache -u ca-certificates-bundle libgcc tini
 
 # add meilisearch and meilitool to the `/bin` so you can run it from anywhere
 # and it's easy to find.
