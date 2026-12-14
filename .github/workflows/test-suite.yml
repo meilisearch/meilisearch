@@ -222,7 +222,6 @@ jobs:
         run: |
           {
             echo '## Duplicated dependencies'
-            echo 'Run `cargo tree -i <crate>@<version>` to find out where each version comes from.'
             echo '```'
             cargo tree --locked --duplicates --depth 0 --target all --edges normal | grep -v '^$' | sort -uV
             echo '```'
