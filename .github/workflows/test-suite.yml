@@ -205,8 +205,8 @@ jobs:
       - name: Run cargo fmt
         run: cargo fmt --all -- --check
 
-  dependencies:
-    name: Check dependencies
+  no-openssl:
+    name: Check that Meilisearch does not depend on openssl
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -218,14 +218,6 @@ jobs:
             echo "::error::Meilisearch must not depend on openssl. Run 'cargo tree --all-features --target all -i openssl' to find out why."
             exit 1
           fi
-      - name: List duplicated dependencies
-        run: |
-          {
-            echo '## Duplicated dependencies'
-            echo '```'
-            cargo tree --locked --duplicates --depth 0 --target all --edges normal | grep -v '^$' | sort -uV
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
 
   declarative-tests:
     name: Run declarative tests

@@ -1,0 +1,23 @@
+name: Check duplicated dependencies
+
+on:
+  workflow_dispatch:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check-duplicated-dependencies:
+    name: Check duplicated dependencies
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check duplicated dependencies
+        run: |
+          duplicates=$(cargo tree --locked --duplicates --depth 0 --target all --edges normal | grep -v '^$' | sort -uV)
+          if [ -n "$duplicates" ]; then
+            echo "$duplicates"
+            echo "::error::Some dependencies are present in several versions. Run 'cargo tree -i <crate>@<version>' to find out where each version comes from."
+            exit 1
+          fi
