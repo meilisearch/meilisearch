@@ -205,6 +205,27 @@ jobs:
       - name: Run cargo fmt
         run: cargo fmt --all -- --check
 
+  dependencies:
+    name: Check dependencies
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check that Meilisearch does not depend on openssl
+        run: |
+          if cargo tree --locked --all-features --target all --prefix none | grep -E '^openssl(-sys)? '; then
+            echo "::error::Meilisearch must not depend on openssl. Run 'cargo tree --all-features --target all -i openssl' to find out why."
+            exit 1
+          fi
+      - name: List duplicated dependencies
+        run: |
+          {
+            echo '## Duplicated dependencies'
+            echo 'Run `cargo tree -i <crate>@<version>` to find out where each version comes from.'
+            echo '```'
+            cargo tree --locked --duplicates --depth 0 --target all --edges normal | grep -v '^$' | sort -uV
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
   declarative-tests:
     name: Run declarative tests
     runs-on: ubuntu-24.04-arm
