@@ -2489,7 +2489,6 @@ dependencies = [
  "fastrand",
  "http-client",
  "milli",
- "serde",
  "serde_json",
  "tempfile",
  "time",
@@ -4331,7 +4330,6 @@ dependencies = [
  "charabia",
  "concat-arrays",
  "convert_case 0.9.0",
- "crossbeam-channel",
  "csv",
  "deserr",
  "either",
@@ -4376,7 +4374,6 @@ dependencies = [
  "slice-group-by",
  "smallstr",
  "smallvec",
- "smartstring",
  "steppe",
  "tempfile",
  "thiserror 2.0.20",
@@ -4390,7 +4387,6 @@ dependencies = [
  "ureq",
  "url",
  "utoipa",
- "uuid",
  "zerometry",
 ]
 

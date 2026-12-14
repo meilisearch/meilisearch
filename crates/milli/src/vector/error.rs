@@ -653,23 +653,6 @@ impl PossibleEmbeddingMistakes {
         self.vectors_mistakes.iter().map(|(misspelling, count)| (misspelling.as_str(), *count))
     }
 
-    pub fn embedder_mistakes<'a>(
-        &'a self,
-        embedder_name: &'a str,
-        unused_vectors_distributions: &'a UnusedVectorsDistribution,
-    ) -> impl Iterator<Item = (&'a str, u64)> + 'a {
-        let builder = levenshtein_automata::LevenshteinAutomatonBuilder::new(2, true);
-        let automata = builder.build_dfa(embedder_name);
-
-        unused_vectors_distributions.0.iter().filter_map(move |(field, count)| {
-            match automata.eval(field) {
-                levenshtein_automata::Distance::Exact(0) => None,
-                levenshtein_automata::Distance::Exact(_) => Some((field.as_str(), *count)),
-                levenshtein_automata::Distance::AtLeast(_) => None,
-            }
-        })
-    }
-
     pub fn embedder_mistakes_bump<'a, 'doc: 'a>(
         &'a self,
         embedder_name: &'a str,

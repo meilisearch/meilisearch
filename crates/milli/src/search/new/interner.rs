@@ -4,8 +4,6 @@ use std::marker::PhantomData;
 
 use fxhash::FxHashMap;
 
-use super::small_bitmap::SmallBitmap;
-
 /// An index within an interner ([`FixedSizeInterner`], [`DedupInterner`], or [`MappedInterner`]).
 pub struct Interned<T> {
     idx: u16,
@@ -87,13 +85,6 @@ impl<T: Clone> FixedSizeInterner<T> {
 impl<T> FixedSizeInterner<T> {
     pub fn from_vec(store: Vec<T>) -> Self {
         Self { stable_store: store }
-    }
-    pub fn all_interned_values(&self) -> SmallBitmap<T> {
-        let mut b = SmallBitmap::for_interned_values_in(self);
-        for i in self.indexes() {
-            b.insert(i);
-        }
-        b
     }
     pub fn get(&self, interned: Interned<T>) -> &T {
         &self.stable_store[interned.idx as usize]

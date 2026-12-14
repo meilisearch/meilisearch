@@ -206,20 +206,6 @@ impl Pagination {
         self.format_with(0, Default::default())
     }
 
-    pub fn try_auto_paginate_sized<T, E>(
-        self,
-        content: impl IntoIterator<Item = Result<T, E>> + ExactSizeIterator,
-    ) -> Result<PaginationView<T>, E>
-    where
-        T: Serialize,
-    {
-        let total = content.len();
-        let content: Result<Vec<_>, _> =
-            content.into_iter().skip(self.offset).take(self.limit).collect();
-        let content = content?;
-        Ok(self.format_with(total, content))
-    }
-
     /// Given the full data to paginate, returns the selected section.
     pub fn auto_paginate_sized<T>(
         self,
@@ -229,39 +215,6 @@ impl Pagination {
         T: Serialize,
     {
         let total = content.len();
-        let content: Vec<_> = content.into_iter().skip(self.offset).take(self.limit).collect();
-        self.format_with(total, content)
-    }
-
-    pub fn auto_paginate_counting<T, I>(self, content: I) -> PaginationView<T>
-    where
-        I: IntoIterator<Item = T>,
-        T: Serialize,
-    {
-        let mut total = 0;
-        let mut results = Vec::with_capacity(self.limit);
-
-        for item in content {
-            if total >= self.offset && results.len() < self.limit {
-                results.push(item);
-            }
-
-            total += 1;
-        }
-
-        self.format_with(total, results)
-    }
-
-    /// Given an iterator and the total number of elements, returns the
-    /// selected section.
-    pub fn auto_paginate_unsized<T>(
-        self,
-        total: usize,
-        content: impl IntoIterator<Item = T>,
-    ) -> PaginationView<T>
-    where
-        T: Serialize,
-    {
         let content: Vec<_> = content.into_iter().skip(self.offset).take(self.limit).collect();
         self.format_with(total, content)
     }
@@ -280,101 +233,6 @@ impl Pagination {
 impl<T> PaginationView<T> {
     pub fn new(offset: usize, limit: usize, total: usize, results: Vec<T>) -> Self {
         Self { offset, limit, results, total }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[allow(clippy::large_enum_variant)]
-#[serde(tag = "name")]
-pub enum UpdateType {
-    ClearAll,
-    Customs,
-    DocumentsAddition {
-        #[serde(skip_serializing_if = "Option::is_none")]
-        number: Option<usize>,
-    },
-    DocumentsPartial {
-        #[serde(skip_serializing_if = "Option::is_none")]
-        number: Option<usize>,
-    },
-    DocumentsDeletion {
-        #[serde(skip_serializing_if = "Option::is_none")]
-        number: Option<usize>,
-    },
-    Settings {
-        settings: Settings<Unchecked>,
-    },
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProcessedUpdateResult {
-    pub update_id: u64,
-    #[serde(rename = "type")]
-    pub update_type: UpdateType,
-    pub duration: f64, // in seconds
-    #[serde(with = "time::serde::rfc3339")]
-    pub enqueued_at: OffsetDateTime,
-    #[serde(with = "time::serde::rfc3339")]
-    pub processed_at: OffsetDateTime,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FailedUpdateResult {
-    pub update_id: u64,
-    #[serde(rename = "type")]
-    pub update_type: UpdateType,
-    pub error: ResponseError,
-    pub duration: f64, // in seconds
-    #[serde(with = "time::serde::rfc3339")]
-    pub enqueued_at: OffsetDateTime,
-    #[serde(with = "time::serde::rfc3339")]
-    pub processed_at: OffsetDateTime,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct EnqueuedUpdateResult {
-    pub update_id: u64,
-    #[serde(rename = "type")]
-    pub update_type: UpdateType,
-    #[serde(with = "time::serde::rfc3339")]
-    pub enqueued_at: OffsetDateTime,
-    #[serde(skip_serializing_if = "Option::is_none", with = "time::serde::rfc3339::option")]
-    pub started_processing_at: Option<OffsetDateTime>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", tag = "status")]
-pub enum UpdateStatusResponse {
-    Enqueued {
-        #[serde(flatten)]
-        content: EnqueuedUpdateResult,
-    },
-    Processing {
-        #[serde(flatten)]
-        content: EnqueuedUpdateResult,
-    },
-    Failed {
-        #[serde(flatten)]
-        content: FailedUpdateResult,
-    },
-    Processed {
-        #[serde(flatten)]
-        content: ProcessedUpdateResult,
-    },
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct IndexUpdateResponse {
-    pub update_id: u64,
-}
-
-impl IndexUpdateResponse {
-    pub fn with_id(update_id: u64) -> Self {
-        Self { update_id }
     }
 }
 

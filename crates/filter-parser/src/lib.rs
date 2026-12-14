@@ -330,11 +330,6 @@ pub enum FilterCondition {
     Foreign { fid: Token, op: Box<Self> },
 }
 
-pub enum TraversedElement<'a> {
-    FilterCondition(&'a FilterCondition),
-    Condition(&'a Condition),
-}
-
 impl FilterCondition {
     pub fn use_contains_operator(&self) -> Option<&Token> {
         match self {

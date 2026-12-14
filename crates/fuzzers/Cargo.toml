@@ -18,7 +18,6 @@ either = "1.17.0"
 fastrand = "2.5.0"
 http-client = { path = "../http-client" }
 milli = { path = "../milli" }
-serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.151", features = ["preserve_order"] }
 tempfile = "3.27.0"
 time = { version = "0.3.55", features = [

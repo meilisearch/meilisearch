@@ -142,11 +142,6 @@ impl JsonTemplate {
         self.render(&search_data)
     }
 
-    /// The JSON value representing the underlying template
-    pub fn as_template(&self) -> &Value {
-        &self.value
-    }
-
     /// Consumes the instance, returning its underlying template
     pub fn into_template(self) -> Value {
         self.value

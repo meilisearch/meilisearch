@@ -2,8 +2,6 @@ use std::ops::Deref;
 
 pub use ureq::config::{AutoHeaderValue, IpFamily, RedirectAuthHeaders, Timeouts};
 
-use crate::policy::IpPolicy;
-
 type InternalConfig = ::ureq::config::ConfigBuilder<::ureq::typestate::AgentScope>;
 
 #[derive(Debug, Default, Clone)]
@@ -14,10 +12,6 @@ pub struct ConfigBuilder(InternalConfig);
 impl Config {
     pub fn builder() -> ConfigBuilder {
         ConfigBuilder(::ureq::config::Config::builder())
-    }
-
-    pub fn new_agent(&self, ip_policy: IpPolicy) -> super::Agent {
-        super::Agent::new_with_config(self.clone(), ip_policy)
     }
 }
 

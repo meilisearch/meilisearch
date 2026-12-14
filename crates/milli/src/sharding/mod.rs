@@ -130,13 +130,6 @@ impl<'e> DbShardDocids<'e> {
         Ok(())
     }
 
-    /// Remove all shards with their docids.
-    ///
-    /// Use when the leader is removed.
-    pub fn remove_all_shards(&self, wtxn: &mut RwTxn<'_>) -> Result<()> {
-        Ok(self.0.clear(wtxn)?)
-    }
-
     /// Add all shards that newly belong to the list of shards, and remove all shards that no longer belong to the list of shards.
     ///
     /// - If the shard list is unchanged, returns `None`

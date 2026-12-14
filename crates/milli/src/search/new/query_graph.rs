@@ -229,27 +229,6 @@ impl QueryGraph {
             node.successors.clear();
         }
     }
-    /// Simplify the query graph by removing all nodes that are disconnected from
-    /// the start or end nodes.
-    pub fn simplify(&mut self) {
-        loop {
-            let mut nodes_to_remove = vec![];
-            for (node_idx, node) in self.nodes.iter() {
-                if (!matches!(node.data, QueryNodeData::End | QueryNodeData::Deleted)
-                    && node.successors.is_empty())
-                    || (!matches!(node.data, QueryNodeData::Start | QueryNodeData::Deleted)
-                        && node.predecessors.is_empty())
-                {
-                    nodes_to_remove.push(node_idx);
-                }
-            }
-            if nodes_to_remove.is_empty() {
-                break;
-            } else {
-                self.remove_nodes(&nodes_to_remove);
-            }
-        }
-    }
 
     fn build_initial_edges(&mut self) {
         for (_, node) in self.nodes.iter_mut() {

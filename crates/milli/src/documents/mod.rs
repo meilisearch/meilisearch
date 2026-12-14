@@ -131,25 +131,6 @@ pub enum Error {
     Io(#[from] io::Error),
 }
 
-pub fn objects_from_json_value(json: serde_json::Value) -> Vec<crate::Object> {
-    let documents = match json {
-        object @ serde_json::Value::Object(_) => vec![object],
-        serde_json::Value::Array(objects) => objects,
-        invalid => {
-            panic!("an array of objects must be specified, {:#?} is not an array", invalid)
-        }
-    };
-    let mut objects = vec![];
-    for document in documents {
-        let object = match document {
-            serde_json::Value::Object(object) => object,
-            invalid => panic!("an object must be specified, {:#?} is not an object", invalid),
-        };
-        objects.push(object);
-    }
-    objects
-}
-
 /// Macro used to generate documents, with the same syntax as `serde_json::json`
 #[cfg(test)]
 macro_rules! documents {
@@ -180,17 +161,6 @@ pub fn mmap_from_objects(objects: impl IntoIterator<Item = Object>) -> memmap2::
     }
     let file = writer.into_inner().unwrap();
     unsafe { memmap2::Mmap::map(&file).unwrap() }
-}
-
-pub fn documents_batch_reader_from_objects(
-    objects: impl IntoIterator<Item = Object>,
-) -> DocumentsBatchReader<std::io::Cursor<Vec<u8>>> {
-    let mut builder = DocumentsBatchBuilder::new(Vec::new());
-    for object in objects {
-        builder.append_json_object(&object).unwrap();
-    }
-    let vector = builder.into_inner().unwrap();
-    DocumentsBatchReader::from_reader(std::io::Cursor::new(vector)).unwrap()
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use deserr::{take_cf_content, DeserializeError, Deserr, Sequence};
 use obkv::KvReader;
@@ -7,7 +7,7 @@ use serde_json::{from_slice, Value};
 
 use super::Embedding;
 use crate::update::del_add::{DelAdd, KvReaderDelAdd};
-use crate::{FieldId, InternalError, UserError};
+use crate::FieldId;
 
 #[derive(serde::Serialize, Debug)]
 #[serde(untagged)]
@@ -469,35 +469,12 @@ impl ParsedVectors {
         let value: serde_json::Value = from_slice(value).map_err(Error::InternalSerdeJson)?;
         deserr::deserialize(value).map_err(|error| Error::InvalidEmbedderConf { error })
     }
-
-    pub fn retain_not_embedded_vectors(&mut self, embedders: &BTreeSet<String>) {
-        self.0.retain(|k, _v| !embedders.contains(k))
-    }
 }
 
 pub enum Error {
     InvalidMap(Value),
     InvalidEmbedderConf { error: deserr::errors::JsonError },
     InternalSerdeJson(serde_json::Error),
-}
-
-impl Error {
-    pub fn to_crate_error(self, document_id: String) -> crate::Error {
-        match self {
-            Error::InvalidMap(value) => {
-                crate::Error::UserError(UserError::InvalidVectorsMapType { document_id, value })
-            }
-            Error::InvalidEmbedderConf { error } => {
-                crate::Error::UserError(UserError::InvalidVectorsEmbedderConf {
-                    document_id,
-                    error: error.to_string(),
-                })
-            }
-            Error::InternalSerdeJson(error) => {
-                crate::Error::InternalError(InternalError::SerdeJson(error))
-            }
-        }
-    }
 }
 
 fn to_vector_map(
