@@ -51,6 +51,15 @@ impl<W: Write> TraceWriter<W> {
         Ok(ControlFlow::Continue(()))
     }
 
+    /// Panics if called from an asynchronous context
+    pub fn blocking_receive(&mut self) -> Result<ControlFlow<(), ()>, Error> {
+        let Some(entry) = self.receiver.blocking_recv() else {
+            return Ok(ControlFlow::Break(()));
+        };
+        self.write(entry)?;
+        Ok(ControlFlow::Continue(()))
+    }
+
     pub fn write(&mut self, entry: Entry) -> Result<(), Error> {
         Ok(serde_json::ser::to_writer(&mut self.writer, &entry)?)
     }
