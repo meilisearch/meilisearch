@@ -5600,6 +5600,32 @@ async fn error_remote_sharding_auth() {
       }
     }
     "###);
+
+    // changing url without changing apikey
+    let network = json!({"remotes": {
+        "ms0": {
+            "url": rms0.url()
+        },
+        "ms1-nottest": {
+            "url": rms0.url(),
+        },
+        "ms1-notsearch": {
+          "url": rms0.url(),
+        }
+    }});
+
+    println!("{}", serde_json::to_string_pretty(&network).unwrap());
+
+    let (response, status_code) = ms0.set_network(network.clone()).await;
+    snapshot!(status_code, @"400 Bad Request");
+    snapshot!(response, @r###"
+    {
+      "message": "changing the `url` requires setting the api keys",
+      "code": "missing_network_api_key",
+      "type": "invalid_request",
+      "link": "https://docs.meilisearch.com/errors#missing_network_api_key"
+    }
+    "###);
 }
 
 #[actix_rt::test]
