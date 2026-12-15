@@ -84,8 +84,9 @@ uuid = { version = "1.24.0", features = ["serde", "v4", "v7"] }
 serde_urlencoded = "0.7.1"
 termcolor = "1.4.1"
 url = { version = "2.5.8", features = ["serde"] }
-tracing = "0.1.44"
-tracing-subscriber = { version = "0.3.23", features = ["json"] }
+tracing = { version = "0.1.44", features = ["valuable"] }
+tracing-subscriber = { version = "0.3.23", features = ["json", "valuable"] }
+valuable = { version = "0.1", features = ["derive"] }
 tracing-trace = { version = "0.1.0", path = "../tracing-trace" }
 tracing-actix-web = "0.7.22"
 build-info = { version = "1.7.0", path = "../build-info" }

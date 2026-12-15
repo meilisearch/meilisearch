@@ -56,6 +56,7 @@ use crate::search::{
     INCLUDE_METADATA_HEADER,
 };
 use crate::search_queue::SearchQueue;
+pub use json_log::JsonLog;
 
 const PAGINATION_DEFAULT_LIMIT: usize = 20;
 const PAGINATION_DEFAULT_LIMIT_FN: fn() -> usize = || 20;
@@ -69,6 +70,7 @@ mod export;
 mod export_analytics;
 pub mod features;
 pub mod indexes;
+mod json_log;
 mod logs;
 mod mcp;
 mod mcp_analytics;
