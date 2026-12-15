@@ -4373,7 +4373,6 @@ dependencies = [
  "serde_json",
  "slice-group-by",
  "smallstr",
- "smallvec",
  "steppe",
  "tempfile",
  "thiserror 2.0.20",

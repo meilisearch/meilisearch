@@ -35,7 +35,6 @@ pub enum ConfigurationSource {
 pub enum RetryStrategy {
     GiveUp,
     Retry,
-    RetryTokenized,
     RetryAfterMs(u64),
 }
 
@@ -85,7 +84,6 @@ impl Retry {
         match self.strategy {
             RetryStrategy::GiveUp => Err(self.error),
             RetryStrategy::Retry => Ok(std::time::Duration::from_millis((10u64).pow(attempt))),
-            RetryStrategy::RetryTokenized => Ok(std::time::Duration::from_millis(1)),
             RetryStrategy::RetryAfterMs(duration) => {
                 Ok(std::time::Duration::from_millis(duration + 10u64.pow(attempt)))
             }

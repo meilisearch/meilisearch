@@ -52,7 +52,6 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.151", features = ["preserve_order", "raw_value"] }
 slice-group-by = "0.3.1"
 smallstr = { version = "0.3.1", features = ["serde"] }
-smallvec = "1.15.2"
 tempfile = "3.27.0"
 thiserror = "2.0.20"
 time = { version = "0.3.55", features = [
