@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::fmt::Debug;
 
 use bumpalo::Bump;
@@ -159,6 +160,16 @@ impl<Input> ExtractorDiff<Input> {
             ExtractorDiff::Updated(_) => true,
             ExtractorDiff::Unchanged => false,
         }
+    }
+
+    pub fn into_list_of_changes(
+        named_diffs: impl IntoIterator<Item = (String, Self)>,
+    ) -> BTreeMap<String, Option<Input>> {
+        named_diffs
+            .into_iter()
+            .filter(|(_, diff)| diff.needs_change())
+            .map(|(name, diff)| (name, diff.into_input()))
+            .collect()
     }
 }
 

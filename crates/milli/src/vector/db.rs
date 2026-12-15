@@ -646,6 +646,23 @@ impl IndexEmbeddingConfigs {
         Ok(())
     }
 
+    pub fn iter_embedder_info<'a>(
+        &self,
+        rtxn: &'a RoTxn<'_>,
+    ) -> heed::Result<impl Iterator<Item = heed::Result<(&'a str, EmbedderInfo)>>> {
+        if self.use_legacy_embedder_info_codec(rtxn)? {
+            self.embedder_info
+                .remap_types::<Str, LegacyEmbedderInfoCodec>()
+                .iter(rtxn)
+                .map(either::Either::Left)
+        } else {
+            self.embedder_info
+                .remap_types::<Str, EmbedderInfoCodec>()
+                .iter(rtxn)
+                .map(either::Either::Right)
+        }
+    }
+
     pub fn iter_embedder_id<'a>(
         &self,
         rtxn: &'a RoTxn<'_>,

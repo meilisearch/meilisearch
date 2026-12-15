@@ -44,15 +44,17 @@ mod fieldids_weights_map;
 pub mod progress;
 mod value_paths_visitor;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::convert::{TryFrom, TryInto};
 use std::fmt;
+use std::hash::BuildHasherDefault;
 
 use charabia::normalizer::{CharNormalizer, CompatibilityDecompositionNormalizer};
 pub use documents::GeoSortStrategy;
 pub use filter_parser::{
     Condition, FilterCondition, FilterConstraintFuel, IndexFilterCondition, Span, Token, TokenLike,
 };
+use fxhash::{FxHasher32, FxHasher64};
 pub use grenad::CompressionType;
 pub use must_stop_processing::MustStopProcessing;
 use permissive_json_pointer::contained_in;
@@ -108,6 +110,8 @@ pub type BEU16 = heed::types::U16<heed::byteorder::BE>;
 pub type BEU32 = heed::types::U32<heed::byteorder::BE>;
 pub type BEU64 = heed::types::U64<heed::byteorder::BE>;
 pub type DocumentId = u32;
+pub type FastMap4<K, V> = HashMap<K, V, BuildHasherDefault<FxHasher32>>;
+pub type FastMap8<K, V> = HashMap<K, V, BuildHasherDefault<FxHasher64>>;
 pub type FieldDistribution = BTreeMap<String, u64>;
 pub type FieldId = u16;
 pub type Weight = u16;
@@ -116,6 +120,9 @@ pub type Position = u32;
 pub type RelativePosition = u16;
 pub type SmallString32 = smallstr::SmallString<[u8; 32]>;
 pub type Prefix = smallstr::SmallString<[u8; 16]>;
+pub type SmallVec16<T> = smallvec::SmallVec<[T; 16]>;
+pub type SmallVec32<T> = smallvec::SmallVec<[T; 32]>;
+pub type SmallVec8<T> = smallvec::SmallVec<[T; 8]>;
 
 /// A GeoPoint is a point in cartesian plan, called xyz_point in the code. Its metadata
 /// is a tuple composed of 1. the DocumentId of the associated document and 2. the original point

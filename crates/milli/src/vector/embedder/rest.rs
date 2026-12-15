@@ -35,6 +35,7 @@ pub enum ConfigurationSource {
 pub enum RetryStrategy {
     GiveUp,
     Retry,
+    RetryTokenized,
     RetryAfterMs(u64),
 }
 
@@ -71,6 +72,10 @@ impl Retry {
         Self { error, strategy: RetryStrategy::Retry }
     }
 
+    pub fn retry_tokenized(error: EmbedError) -> Self {
+        Self { error, strategy: RetryStrategy::RetryTokenized }
+    }
+
     pub fn rate_limited(headers: &HeaderMap<HeaderValue>, error: EmbedError) -> Self {
         // default: retry after 100ms
         Self::retry_after_or_default(headers, error, RetryStrategy::RetryAfterMs(100))
@@ -84,10 +89,15 @@ impl Retry {
         match self.strategy {
             RetryStrategy::GiveUp => Err(self.error),
             RetryStrategy::Retry => Ok(std::time::Duration::from_millis((10u64).pow(attempt))),
+            RetryStrategy::RetryTokenized => Ok(std::time::Duration::from_millis(1)),
             RetryStrategy::RetryAfterMs(duration) => {
                 Ok(std::time::Duration::from_millis(duration + 10u64.pow(attempt)))
             }
         }
+    }
+
+    pub fn must_tokenize(&self) -> bool {
+        matches!(self.strategy, RetryStrategy::RetryTokenized)
     }
 
     pub fn into_error(self) -> EmbedError {

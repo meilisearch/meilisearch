@@ -138,6 +138,10 @@ impl FieldIdMapWithMetadata {
         self.metadata.iter().map(|(k, v)| (*k, *v))
     }
 
+    pub fn iter_metadata(&self) -> impl Iterator<Item = Metadata> + '_ {
+        self.metadata.values().copied()
+    }
+
     pub fn metadata_builder(&self) -> &MetadataBuilder {
         &self.builder
     }
@@ -220,6 +224,10 @@ impl Metadata {
         let (pattern_match, _) = self.asc_desc;
 
         pattern_match
+    }
+
+    pub fn is_geo(&self) -> PatternMatch {
+        self.geo
     }
 
     pub fn is_geo_enabled(&self) -> bool {
@@ -531,6 +539,20 @@ impl MetadataBuilder {
             )
         } else {
             self.filterable_rule_with_index_not_reserved(field)
+        }
+    }
+
+    /// Whether the field matches any localized rule, and if so the matching rule and its index.
+    pub fn localized_rule_with_index<'rules>(
+        &'rules self,
+        field: &str,
+    ) -> Option<(usize, &'rules LocalizedAttributesRule)> {
+        let localized_attributes_rules = self.localized_attributes.as_deref()?;
+
+        if let Some(metadata) = self.has_reserved_field_metadata(field) {
+            metadata.localized_attributes_rule_with_index(localized_attributes_rules)
+        } else {
+            self.localized_rule_with_index_not_reserved(field)
         }
     }
 

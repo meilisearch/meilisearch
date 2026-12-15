@@ -42,6 +42,10 @@ impl DatabaseStats {
         })
     }
 
+    pub fn average_key_size(&self) -> u64 {
+        self.total_key_size.checked_div(self.number_of_entries).unwrap_or(0)
+    }
+
     pub fn average_value_size(&self) -> u64 {
         self.total_value_size.checked_div(self.number_of_entries).unwrap_or(0)
     }

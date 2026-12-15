@@ -96,6 +96,20 @@ impl Partition {
             }
         })
     }
+
+    pub fn into_partition<Q: ProxyQuery>(
+        self,
+        query: Q,
+    ) -> Result<impl Iterator<Item = Q::ProxiedQuery>, ResponseError> {
+        Ok(match self {
+            Partition::ByRemote { remotes } => {
+                either::Left(remotes.into_keys().map(move |remote| query.proxy_with_remote(remote)))
+            }
+            Partition::ByShard { remote_for_shard } => either::Right(
+                current_edition::partition_shards(query, remote_for_shard.into_iter())?,
+            ),
+        })
+    }
 }
 
 pub struct NetworkPartitioner {

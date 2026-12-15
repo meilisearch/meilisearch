@@ -177,6 +177,10 @@ pub enum DumpIndexReader {
 }
 
 impl DumpIndexReader {
+    pub fn new_v6(v6: v6::V6IndexReader) -> DumpIndexReader {
+        DumpIndexReader::Current(v6)
+    }
+
     pub fn metadata(&self) -> &crate::IndexMetadata {
         match self {
             DumpIndexReader::Current(v6) => v6.metadata(),

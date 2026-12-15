@@ -18,6 +18,7 @@ pub use self::settings::{validate_embedding_settings, Setting, Settings};
 mod available_ids;
 mod chat;
 mod clear_documents;
+mod concurrent_available_ids;
 pub(crate) mod del_add;
 pub(crate) mod facet;
 mod index_documents;
