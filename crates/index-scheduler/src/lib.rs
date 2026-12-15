@@ -86,7 +86,7 @@ use meilisearch_types::tasks::network::{
     DbTaskNetwork, NetworkTopologyChange, Origin, TaskNetwork,
 };
 use meilisearch_types::tasks::{KindWithContent, Task};
-use meilisearch_types::webhooks::{Webhook, WebhooksDumpView, WebhooksView};
+use meilisearch_types::webhooks::{InsensitiveString, Webhook, WebhooksDumpView, WebhooksView};
 use milli::vector::db::IndexEmbeddingConfig;
 pub use queue::Query;
 use queue::Queue;
@@ -1269,7 +1269,7 @@ impl IndexScheduler {
                     .header("Content-Encoding", "gzip")
                     .header("Content-Type", "application/x-ndjson");
                 for (header_name, header_value) in headers.iter() {
-                    request = request.header(header_name, header_value);
+                    request = request.header(header_name.as_str(), header_value);
                 }
                 if let Err(e) = request.send(http_client::ureq::SendBody::from_reader(&mut reader))
                 {
@@ -1552,7 +1552,7 @@ impl From<&CliWebhook> for Webhook {
     fn from(webhook: &CliWebhook) -> Self {
         let mut headers = BTreeMap::new();
         if let Some(ref auth) = webhook.auth {
-            headers.insert("Authorization".to_string(), auth.to_string());
+            headers.insert(InsensitiveString::new("Authorization".to_string()), auth.to_string());
         }
         Self { url: webhook.url.to_string(), headers }
     }

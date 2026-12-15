@@ -18,7 +18,7 @@ use meilisearch_types::error::deserr_codes::{
 use meilisearch_types::error::{Code, ErrorCode, ResponseError};
 use meilisearch_types::keys::actions;
 use meilisearch_types::milli::update::Setting;
-use meilisearch_types::webhooks::Webhook;
+use meilisearch_types::webhooks::{InsensitiveString, Webhook};
 use serde::Serialize;
 use tracing::debug;
 use url::Url;
@@ -52,7 +52,7 @@ pub(super) struct WebhookSettings {
     url: Setting<String>,
     /// HTTP headers to include in webhook requests.
     #[request(default, error = DeserrJsonError<InvalidWebhookHeaders>, schema_type = Option<BTreeMap<String, String>>, example = json!({"Authorization":"Bearer a-secret-token"}))]
-    headers: Setting<BTreeMap<String, Setting<String>>>,
+    headers: Setting<BTreeMap<InsensitiveString, Setting<String>>>,
 }
 
 fn deny_immutable_fields_webhook(
@@ -237,6 +237,7 @@ fn patch_webhook_inner(
             for (name, value) in new_headers {
                 match value {
                     Setting::Set(value) => {
+                        headers.remove(&name);
                         headers.insert(name, value);
                     }
                     Setting::NotSet => continue,
@@ -272,9 +273,10 @@ fn check_changed(uuid: Uuid, webhook: &Webhook) -> Result<(), WebhooksError> {
     }
 
     for (header, value) in &webhook.headers {
-        HeaderName::from_bytes(header.as_bytes())
-            .map_err(|e| InvalidHeaderName(header.to_owned(), e))?;
-        HeaderValue::from_str(value).map_err(|e| InvalidHeaderValue(header.to_owned(), e))?;
+        HeaderName::from_bytes(header.as_str().as_bytes())
+            .map_err(|e| InvalidHeaderName(header.as_str().to_owned(), e))?;
+        HeaderValue::from_str(value)
+            .map_err(|e| InvalidHeaderValue(header.as_str().to_owned(), e))?;
     }
 
     if let Err(e) = Url::parse(&webhook.url) {
