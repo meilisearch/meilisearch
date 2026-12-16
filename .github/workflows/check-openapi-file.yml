@@ -13,7 +13,7 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
-  RUSTFLAGS: "-D warnings"
+  RUSTFLAGS: "-D warnings --cfg tracing_unstable"
 
 jobs:
   check-openapi:
