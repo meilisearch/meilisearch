@@ -80,7 +80,6 @@ fn list_duplicated_dependencies() -> anyhow::Result<()> {
     anyhow::ensure!(output.status.success(), "cargo tree failed");
     let output = String::from_utf8(output.stdout)?;
 
-    // cargo tree lists a package once per feature set, so keep only the names with several versions.
     let mut lines: Vec<&str> = output.lines().filter(|line| !line.is_empty()).collect();
     lines.dedup();
     for versions in lines.chunk_by(|a, b| a.split(' ').next() == b.split(' ').next()) {
