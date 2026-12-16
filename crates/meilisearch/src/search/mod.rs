@@ -82,7 +82,7 @@ pub struct Personalize {
     pub user_context: String,
 }
 
-#[routes::request]
+#[routes::request(log)]
 #[derive(Clone, Default, PartialEq)]
 pub struct SearchQuery {
     /// Sets the search terms.

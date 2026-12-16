@@ -978,7 +978,7 @@ impl ErrorCode for RenderError {
     }
 }
 
-#[routes::request]
+#[routes::request(log)]
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderQuery {
     /// Template/fragment to fetch for rendering.
@@ -998,7 +998,7 @@ pub struct RenderQuery {
 }
 
 // implementation note: this is a set as a struct because deserr does not support untagged enums
-#[routes::request(override_error = DeserrJsonError<InvalidRenderTemplate>)]
+#[routes::request(log, override_error = DeserrJsonError<InvalidRenderTemplate>)]
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderQueryTemplate {
     /// Kind of template or fragment to fetch.
@@ -1036,7 +1036,7 @@ pub struct RenderQueryTemplate {
     pub document_template_max_bytes: Option<NonZeroUsize>,
 }
 
-#[routes::request(override_error = DeserrJsonError<InvalidRenderTemplate>)]
+#[routes::request(log, override_error = DeserrJsonError<InvalidRenderTemplate>)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum RenderQueryTemplateKind {
     /// Fetches the fragment associated with the `embedders.embedder.documentTemplate` setting of the specified index
@@ -1084,7 +1084,7 @@ impl std::fmt::Display for RenderQueryTemplateKind {
     }
 }
 
-#[routes::request(override_error = DeserrJsonError<InvalidRenderInput>)]
+#[routes::request(log, override_error = DeserrJsonError<InvalidRenderInput>)]
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderQueryInput {
     #[request(required, error = DeserrJsonError<InvalidRenderInput>)]
@@ -1097,7 +1097,7 @@ pub struct RenderQueryInput {
     pub inline: Option<Value>,
 }
 
-#[routes::request(override_error = DeserrJsonError<InvalidRenderInput>)]
+#[routes::request(log, override_error = DeserrJsonError<InvalidRenderInput>)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum RenderQueryInputKind {
     /// Fetches the document associated with the `id` setting of the specified index
