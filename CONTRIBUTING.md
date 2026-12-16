@@ -136,10 +136,10 @@ Run `cargo xtask --help` from the root of the repository to find out what is ava
 Some dependencies are present in several versions in `Cargo.lock`. To list them:
 
 ```bash
-cargo tree --duplicates --depth 0 --target all --edges normal | sort -uV
+cargo xtask list-duplicated-dependencies
 ```
 
-A crate listed with a single version is not duplicated: it is compiled with different feature sets. Run `cargo tree -i <crate>@<version>` to find out where a given version comes from.
+Run `cargo tree -i <crate>@<version>` to find out where a given version comes from.
 
 ### Update the openAPI file if the API changed
 
