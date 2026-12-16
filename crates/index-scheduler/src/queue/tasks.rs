@@ -9,6 +9,7 @@ use roaring::{MultiOps, RoaringBitmap};
 use time::OffsetDateTime;
 
 use super::{Query, Queue};
+use crate::error::HeedResultExt;
 use crate::processing::ProcessingTasks;
 use crate::utils::{
     self, insert_task_datetime, keep_ids_within_datetimes, map_bound, remove_task_datetime,
@@ -81,14 +82,14 @@ impl<'e> TaskQueue<'e> {
             finished_at,
         } = self;
         let total_size: usize = [
-            all_tasks.stat(rtxn)?,
-            status.stat(rtxn)?,
-            kind.stat(rtxn)?,
-            index_tasks.stat(rtxn)?,
-            canceled_by.stat(rtxn)?,
-            enqueued_at.stat(rtxn)?,
-            started_at.stat(rtxn)?,
-            finished_at.stat(rtxn)?,
+            all_tasks.stat(rtxn).scheduler_context()?,
+            status.stat(rtxn).scheduler_context()?,
+            kind.stat(rtxn).scheduler_context()?,
+            index_tasks.stat(rtxn).scheduler_context()?,
+            canceled_by.stat(rtxn).scheduler_context()?,
+            enqueued_at.stat(rtxn).scheduler_context()?,
+            started_at.stat(rtxn).scheduler_context()?,
+            finished_at.stat(rtxn).scheduler_context()?,
         ]
         .iter()
         .map(meilisearch_types::heed::DatabaseStat::non_free_page_size)
@@ -113,7 +114,12 @@ impl<'e> TaskQueue<'e> {
     }
 
     pub(crate) fn last_task_id(&self, rtxn: &RoTxn) -> Result<Option<TaskId>> {
-        Ok(self.all_tasks.remap_data_type::<DecodeIgnore>().last(rtxn)?.map(|(k, _)| k + 1))
+        Ok(self
+            .all_tasks
+            .remap_data_type::<DecodeIgnore>()
+            .last(rtxn)
+            .scheduler_context()?
+            .map(|(k, _)| k + 1))
     }
 
     pub(crate) fn next_task_id(&self, rtxn: &RoTxn) -> Result<TaskId> {
@@ -125,7 +131,7 @@ impl<'e> TaskQueue<'e> {
     }
 
     pub(crate) fn get_task(&self, rtxn: &RoTxn, task_id: TaskId) -> Result<Option<Task>> {
-        Ok(self.all_tasks.get(rtxn, &task_id)?)
+        Ok(self.all_tasks.get(rtxn, &task_id).scheduler_context()?)
     }
 
     /// Update the inverted task indexes and write the new value of the task.
@@ -233,13 +239,13 @@ impl<'e> TaskQueue<'e> {
             }),
         };
 
-        self.all_tasks.put(wtxn, &task.uid, task)?;
+        self.all_tasks.put(wtxn, &task.uid, task).scheduler_context()?;
         Ok(())
     }
 
     /// Returns the whole set of tasks that belongs to this index.
     pub(crate) fn index_tasks(&self, rtxn: &RoTxn, index: &str) -> Result<RoaringBitmap> {
-        Ok(self.index_tasks.get(rtxn, index)?.unwrap_or_default())
+        Ok(self.index_tasks.get(rtxn, index).scheduler_context()?.unwrap_or_default())
     }
 
     pub(crate) fn update_index(
@@ -251,16 +257,16 @@ impl<'e> TaskQueue<'e> {
         let mut tasks = self.index_tasks(wtxn, index)?;
         f(&mut tasks);
         if tasks.is_empty() {
-            self.index_tasks.delete(wtxn, index)?;
+            self.index_tasks.delete(wtxn, index).scheduler_context()?;
         } else {
-            self.index_tasks.put(wtxn, index, &tasks)?;
+            self.index_tasks.put(wtxn, index, &tasks).scheduler_context()?;
         }
 
         Ok(())
     }
 
     pub(crate) fn get_status(&self, rtxn: &RoTxn, status: Status) -> Result<RoaringBitmap> {
-        Ok(self.status.get(rtxn, &status)?.unwrap_or_default())
+        Ok(self.status.get(rtxn, &status).scheduler_context()?.unwrap_or_default())
     }
 
     pub(crate) fn put_status(
@@ -269,7 +275,7 @@ impl<'e> TaskQueue<'e> {
         status: Status,
         bitmap: &RoaringBitmap,
     ) -> Result<()> {
-        Ok(self.status.put(wtxn, &status, bitmap)?)
+        Ok(self.status.put(wtxn, &status, bitmap).scheduler_context()?)
     }
 
     pub(crate) fn update_status(
@@ -286,7 +292,7 @@ impl<'e> TaskQueue<'e> {
     }
 
     pub(crate) fn get_kind(&self, rtxn: &RoTxn, kind: Kind) -> Result<RoaringBitmap> {
-        Ok(self.kind.get(rtxn, &kind)?.unwrap_or_default())
+        Ok(self.kind.get(rtxn, &kind).scheduler_context()?.unwrap_or_default())
     }
 
     pub(crate) fn put_kind(
@@ -295,7 +301,7 @@ impl<'e> TaskQueue<'e> {
         kind: Kind,
         bitmap: &RoaringBitmap,
     ) -> Result<()> {
-        Ok(self.kind.put(wtxn, &kind, bitmap)?)
+        Ok(self.kind.put(wtxn, &kind, bitmap).scheduler_context()?)
     }
 
     pub(crate) fn update_kind(
@@ -335,7 +341,7 @@ impl<'e> TaskQueue<'e> {
     }
 
     pub(crate) fn register(&self, wtxn: &mut RwTxn, task: &Task) -> Result<()> {
-        self.all_tasks.put(wtxn, &task.uid, task)?;
+        self.all_tasks.put(wtxn, &task.uid, task).scheduler_context()?;
 
         for index in task.indexes() {
             self.update_index(wtxn, index, |bitmap| {
@@ -460,7 +466,9 @@ impl Queue<'_> {
         if let Some(canceled_by) = canceled_by {
             let mut all_canceled_tasks = RoaringBitmap::new();
             for cancel_task_uid in canceled_by {
-                if let Some(canceled_by_uid) = self.tasks.canceled_by.get(rtxn, cancel_task_uid)? {
+                if let Some(canceled_by_uid) =
+                    self.tasks.canceled_by.get(rtxn, cancel_task_uid).scheduler_context()?
+                {
                     all_canceled_tasks |= canceled_by_uid;
                 }
             }
@@ -600,9 +608,9 @@ impl Queue<'_> {
         // Any task that is internally associated with a non-authorized index
         // must be discarded.
         if !filters.all_indexes_authorized() {
-            let all_indexes_iter = self.tasks.index_tasks.iter(rtxn)?;
+            let all_indexes_iter = self.tasks.index_tasks.iter(rtxn).scheduler_context()?;
             for result in all_indexes_iter {
-                let (index, index_tasks) = result?;
+                let (index, index_tasks) = result.scheduler_context()?;
                 if !filters.is_index_authorized(index) {
                     tasks -= index_tasks;
                 }

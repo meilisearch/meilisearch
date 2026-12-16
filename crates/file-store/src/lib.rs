@@ -147,6 +147,10 @@ impl File {
     pub fn persist(self) -> Result<StdFile> {
         Ok(self.file.persist(&self.path)?)
     }
+
+    pub fn persist_path(&self) -> &Path {
+        &self.path
+    }
 }
 
 impl Write for File {

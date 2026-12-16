@@ -29,6 +29,7 @@ pub struct Remote {
 }
 
 use super::v1_29;
+use crate::error::HeedResultExt;
 use crate::Result;
 
 /// Database const names for the `FeatureData`.
@@ -82,10 +83,11 @@ fn set_network<'e>(
     wtxn: &mut RwTxn<'e>,
     network: &Network,
 ) -> Result<()> {
-    let network_db =
-        dbo.create_database::<Str, SerdeJson<Network>>(wtxn, Some(db_name::EXPERIMENTAL_FEATURES))?;
+    let network_db = dbo
+        .create_database::<Str, SerdeJson<Network>>(wtxn, Some(db_name::EXPERIMENTAL_FEATURES))
+        .scheduler_context()?;
 
-    network_db.put(wtxn, db_keys::NETWORK, network)?;
+    network_db.put(wtxn, db_keys::NETWORK, network).scheduler_context()?;
     Ok(())
 }
 
@@ -93,11 +95,12 @@ pub fn get_network<'e>(
     dbo: &DatabaseOpener<'e, WithoutTls>,
     wtxn: &RwTxn<'e>,
 ) -> Result<Option<Network>> {
-    let Some(network_db) =
-        dbo.open_database::<Str, SerdeJson<Network>>(wtxn, Some(db_name::EXPERIMENTAL_FEATURES))?
+    let Some(network_db) = dbo
+        .open_database::<Str, SerdeJson<Network>>(wtxn, Some(db_name::EXPERIMENTAL_FEATURES))
+        .scheduler_context()?
     else {
         return Ok(None);
     };
 
-    Ok(network_db.get(wtxn, db_keys::NETWORK)?)
+    Ok(network_db.get(wtxn, db_keys::NETWORK).scheduler_context()?)
 }

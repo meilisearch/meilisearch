@@ -4,6 +4,7 @@ use meilisearch_types::milli::progress::{Progress, VariableNameStep};
 use meilisearch_types::milli::update::upgrade::must_upgrade_dsr_settings;
 use meilisearch_types::milli::{self, MustStopProcessing};
 
+use crate::error::{HeedResultExt, MilliResultExt as _};
 use crate::index_mapper::IndexUid as _;
 use crate::processing::UpgradeIndexesProgress;
 use crate::{Error, IndexScheduler, Result};
@@ -35,7 +36,8 @@ impl IndexScheduler {
                 indexes.len() as u32,
             ));
             let index = self.user_index_unsecured(uid)?;
-            let mut index_wtxn = index.write_txn()?;
+            let name = UserIndex::try_from_uid(uid)?;
+            let mut index_wtxn = index.write_txn().index_context(name)?;
             let regen_stats = milli::update::upgrade::upgrade(
                 &mut index_wtxn,
                 &index,
@@ -46,19 +48,18 @@ impl IndexScheduler {
                     shards: shards.as_ref(),
                 },
             )
-            .map_err(|e| Error::from_milli(e, Some(uid.to_string())))?;
+            .index_context(name)?;
             if regen_stats {
                 let stats = crate::index_mapper::IndexStats::new(&index, &index_wtxn)
                     .map_err(|e| Error::from_milli(e, Some(uid.to_string())))?;
-                index_wtxn.commit()?;
+                index_wtxn.commit().index_context(name)?;
 
                 // Release wtxn as soon as possible because it stops us from registering tasks
-                let mut index_schd_wtxn = self.env.write_txn()?;
-                let name = UserIndex::try_from_uid(uid)?;
+                let mut index_schd_wtxn = self.env.write_txn().scheduler_context()?;
                 self.index_mapper.store_stats_of(&mut index_schd_wtxn, name, &stats)?;
-                index_schd_wtxn.commit()?;
+                index_schd_wtxn.commit().scheduler_context()?;
             } else {
-                index_wtxn.commit()?;
+                index_wtxn.commit().index_context(name)?;
             }
         }
 
@@ -73,8 +74,7 @@ impl IndexScheduler {
         progress: Progress,
         must_stop_processing: &MustStopProcessing,
     ) -> Result<()> {
-        let err = |err| Error::from_milli(err, Some(DsrIndex::dsr_uid().to_string()));
-        let rtxn = self.env.read_txn()?;
+        let rtxn = self.read_txn()?;
         let index = match self.index_mapper.index(&rtxn, DsrIndex) {
             Ok(dsr_index) => dsr_index,
             Err(Error::IndexNotFound(_)) => return Ok(()),
@@ -84,10 +84,11 @@ impl IndexScheduler {
         progress.update_progress(UpgradeIndexesProgress::UpgradingDsrIndex);
 
         // 1. upgrade index structure
-        let mut index_wtxn = index.write_txn()?;
+        let mut index_wtxn = index.write_txn().index_context(DsrIndex)?;
 
         // get initial version **before** upgrade, which overwrites it
-        let initial_version = index.get_version(&index_wtxn)?.unwrap_or(db_version);
+        let initial_version =
+            index.get_version(&index_wtxn).index_context(DsrIndex)?.unwrap_or(db_version);
 
         let regen_stats = milli::update::upgrade::upgrade(
             &mut index_wtxn,
@@ -99,27 +100,28 @@ impl IndexScheduler {
                 shards: None,
             },
         )
-        .map_err(err)?;
+        .index_context(DsrIndex)?;
 
         if regen_stats {
-            let stats = crate::index_mapper::IndexStats::new(&index, &index_wtxn).map_err(err)?;
-            index_wtxn.commit()?;
+            let stats = crate::index_mapper::IndexStats::new(&index, &index_wtxn)
+                .index_context(DsrIndex)?;
+            index_wtxn.commit().index_context(DsrIndex)?;
 
             // Release wtxn as soon as possible because it stops us from registering tasks
-            let mut index_schd_wtxn = self.env.write_txn()?;
+            let mut index_schd_wtxn = self.env.write_txn().scheduler_context()?;
             self.index_mapper.store_stats_of(&mut index_schd_wtxn, DsrIndex, &stats)?;
-            index_schd_wtxn.commit()?;
+            index_schd_wtxn.commit().scheduler_context()?;
         } else {
-            index_wtxn.commit()?;
+            index_wtxn.commit().index_context(DsrIndex)?;
         }
 
         // 2. upgrade DSR index settings
-        if must_upgrade_dsr_settings(initial_version).map_err(err)? {
+        if must_upgrade_dsr_settings(initial_version).index_context(DsrIndex)? {
             tracing::warn!(
                 "Upgrading DSR settings: rollbacking the DSR index will not be possible."
             );
 
-            let mut index_wtxn = index.write_txn()?;
+            let mut index_wtxn = index.write_txn().index_context(DsrIndex)?;
 
             self.apply_dsr_settings(
                 &mut index_wtxn,
@@ -129,7 +131,7 @@ impl IndexScheduler {
                 Default::default(),
             )?;
 
-            index_wtxn.commit()?;
+            index_wtxn.commit().index_context(DsrIndex)?;
         }
 
         upgrade_dsrs(
@@ -139,17 +141,17 @@ impl IndexScheduler {
             must_stop_processing,
             self.ip_policy(),
         )
-        .map_err(err)?;
+        .index_context(DsrIndex)?;
 
         Ok(())
     }
 
     pub fn process_rollback(&self, db_version: (u32, u32, u32), progress: &Progress) -> Result<()> {
-        let mut wtxn = self.env.write_txn()?;
+        let mut wtxn = self.env.write_txn().scheduler_context()?;
         tracing::info!(?db_version, "roll back index scheduler version");
         self.version.set_version(&mut wtxn, db_version)?;
         let db_path = self.scheduler.version_file_path.parent().unwrap();
-        wtxn.commit()?;
+        wtxn.commit().scheduler_context()?;
 
         let indexes = self.user_index_names()?;
 
@@ -160,7 +162,7 @@ impl IndexScheduler {
                 i as u32,
                 indexes.len() as u32,
             ));
-            let index_schd_rtxn = self.env.read_txn()?;
+            let index_schd_rtxn = self.read_txn()?;
 
             let name = UserIndex::try_from_uid(uid)?;
 

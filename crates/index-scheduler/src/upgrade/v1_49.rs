@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
 use crate::db_name;
+use crate::error::HeedResultExt;
 
 #[derive(Clone)]
 pub(crate) struct LegacyDynamicSearchRulesStore<'e> {
@@ -17,7 +18,8 @@ pub(crate) struct LegacyDynamicSearchRulesStore<'e> {
 
 impl<'e> LegacyDynamicSearchRulesStore<'e> {
     pub fn new(dbo: &DatabaseOpener<'e, WithoutTls>, wtxn: &mut RwTxn<'e>) -> crate::Result<Self> {
-        let persisted = dbo.create_database(wtxn, Some(db_name::DYNAMIC_SEARCH_RULES))?;
+        let persisted =
+            dbo.create_database(wtxn, Some(db_name::DYNAMIC_SEARCH_RULES)).scheduler_context()?;
 
         Ok(Self { persisted })
     }

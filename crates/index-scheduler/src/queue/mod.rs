@@ -24,6 +24,7 @@ use uuid::Uuid;
 
 pub(crate) use self::batches::BatchQueue;
 pub(crate) use self::tasks::TaskQueue;
+use crate::error::HeedResultExt;
 use crate::processing::ProcessingTasks;
 use crate::utils::{
     check_index_swap_validity, filter_out_references_to_newer_tasks, ProcessingBatch,
@@ -159,7 +160,8 @@ impl<'e> Queue<'e> {
     pub fn used_size(&self, rtxn: &RoTxn) -> Result<u64> {
         let Self { tasks, batches, batch_to_tasks_mapping, file_store: _, max_number_of_tasks: _ } =
             self;
-        let total_size = batch_to_tasks_mapping.stat(rtxn)?.non_free_page_size() as u64
+        let total_size = batch_to_tasks_mapping.stat(rtxn).scheduler_context()?.non_free_page_size()
+            as u64
             + tasks.used_size(rtxn)?
             + batches.used_size(rtxn)?;
 
@@ -175,8 +177,9 @@ impl<'e> Queue<'e> {
         Ok(Self {
             file_store: FileStore::new(&options.update_file_path)?,
             batch_to_tasks_mapping: dbo
-                .create_database(wtxn, Some(db_name::BATCH_TO_TASKS_MAPPING))?,
-            tasks: TaskQueue::new(dbo, wtxn)?,
+                .create_database(wtxn, Some(db_name::BATCH_TO_TASKS_MAPPING))
+                .scheduler_context()?,
+            tasks: TaskQueue::new(dbo, wtxn).scheduler_context()?,
             batches: BatchQueue::new(dbo, wtxn)?,
             max_number_of_tasks: options.max_number_of_tasks,
         })
@@ -184,7 +187,11 @@ impl<'e> Queue<'e> {
 
     /// Returns the whole set of tasks that belongs to this batch.
     pub(crate) fn tasks_in_batch(&self, rtxn: &RoTxn, batch_id: BatchId) -> Result<RoaringBitmap> {
-        Ok(self.batch_to_tasks_mapping.get(rtxn, &batch_id)?.unwrap_or_default())
+        Ok(self
+            .batch_to_tasks_mapping
+            .get(rtxn, &batch_id)
+            .scheduler_context()?
+            .unwrap_or_default())
     }
 
     /// Convert an iterator to a `Vec` of tasks and edit the `ProcessingBatch` to add the given tasks.
@@ -217,7 +224,7 @@ impl<'e> Queue<'e> {
         batch: ProcessingBatch,
         tasks: &RoaringBitmap,
     ) -> Result<()> {
-        self.batch_to_tasks_mapping.put(wtxn, &batch.uid, tasks)?;
+        self.batch_to_tasks_mapping.put(wtxn, &batch.uid, tasks).scheduler_context()?;
         self.batches.write_batch(wtxn, batch)?;
         Ok(())
     }
@@ -304,9 +311,19 @@ impl<'e> Queue<'e> {
             return Ok(());
         }
 
-        let finished = self.tasks.status.get(wtxn, &Status::Succeeded)?.unwrap_or_default()
-            | self.tasks.status.get(wtxn, &Status::Failed)?.unwrap_or_default()
-            | self.tasks.status.get(wtxn, &Status::Canceled)?.unwrap_or_default();
+        let finished = self
+            .tasks
+            .status
+            .get(wtxn, &Status::Succeeded)
+            .scheduler_context()?
+            .unwrap_or_default()
+            | self.tasks.status.get(wtxn, &Status::Failed).scheduler_context()?.unwrap_or_default()
+            | self
+                .tasks
+                .status
+                .get(wtxn, &Status::Canceled)
+                .scheduler_context()?
+                .unwrap_or_default();
 
         let to_delete =
             RoaringBitmap::from_sorted_iter(finished.into_iter().take(100_000)).unwrap();
@@ -391,8 +408,13 @@ impl<'e> Queue<'e> {
             "indexes".to_string(),
             self.tasks
                 .index_tasks
-                .iter(rtxn)?
-                .map(|res| Ok(res.map(|(name, bitmap)| (name.to_string(), bitmap.len()))?))
+                .iter(rtxn)
+                .scheduler_context()?
+                .map(|res| {
+                    Ok(res
+                        .map(|(name, bitmap)| (name.to_string(), bitmap.len()))
+                        .scheduler_context()?)
+                })
                 .collect::<Result<BTreeMap<String, u64>>>()?,
         );
 

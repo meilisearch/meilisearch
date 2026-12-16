@@ -10,6 +10,7 @@ use flate2::write::GzEncoder;
 use flate2::Compression;
 use http_client::ureq::http::header::AUTHORIZATION;
 use meilisearch_types::error::Code;
+use meilisearch_types::index_uid::AnyIndex;
 use meilisearch_types::index_uid_pattern::IndexUidPattern;
 use meilisearch_types::milli::constants::RESERVED_VECTORS_FIELD_NAME;
 use meilisearch_types::milli::index::EmbeddingsWithMetadata;
@@ -27,6 +28,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::MustStopProcessing;
+use crate::error::{HeedResultExt, IoErrorExt};
 use crate::filter::parse_local_index_filter;
 use crate::processing::AtomicDocumentStep;
 use crate::utils::UreqRequestWrapper;
@@ -86,13 +88,19 @@ impl IndexScheduler {
             let ExportIndexSettings { filter, override_settings } = export_settings;
 
             let index = self.user_index_unsecured(uid)?;
-            let index_rtxn = index.read_txn()?;
-            let fields_ids_map = index.fields_ids_map(&index_rtxn)?;
+            let uid = AnyIndex::new(uid);
+            let index_rtxn = index.read_txn().index_context(uid)?;
+            let fields_ids_map = index.fields_ids_map(&index_rtxn).index_context(uid)?;
             let filter = filter
                 .as_ref()
                 .map(|f| {
                     // evaluate index filter
-                    parse_local_index_filter(f, Some(uid), features, Code::InvalidDocumentFilter)
+                    parse_local_index_filter(
+                        f,
+                        Some(uid.uid()),
+                        features,
+                        Code::InvalidDocumentFilter,
+                    )
                 })
                 .transpose()?
                 .flatten();
@@ -115,7 +123,7 @@ impl IndexScheduler {
                 features,
             };
             let options = ExportOptions {
-                index_uid: uid,
+                index_uid: uid.uid(),
                 payload_size,
                 override_settings: *override_settings,
                 export_mode: ExportMode::ExportRoute,
@@ -123,7 +131,7 @@ impl IndexScheduler {
             let total_documents = self.export_one_index(target, options, ctx)?;
 
             output.insert(
-                IndexUidPattern::new_unchecked(uid.clone()),
+                IndexUidPattern::new_unchecked(uid.uid().to_owned()),
                 DetailsExportIndexSettings {
                     settings: (*export_settings).clone(),
                     matched_documents: Some(total_documents),
@@ -150,14 +158,15 @@ impl IndexScheduler {
             base_url = target.base_url,
             index_uid = options.index_uid
         );
-        let response = retry(ctx.must_stop_processing, || {
-            let mut request = ctx.agent.get(&url);
-            if let Some(bearer) = &bearer {
-                request = request.header(AUTHORIZATION, bearer);
-            }
+        let response =
+            retry(ctx.must_stop_processing, &url, "checking for index existence", |url| {
+                let mut request = ctx.agent.get(url);
+                if let Some(bearer) = &bearer {
+                    request = request.header(AUTHORIZATION, bearer);
+                }
 
-            request.call()
-        });
+                request.call()
+            });
         let index_exists = match response {
             Ok(response) => response.status() == 200,
             Err(Error::FromRemoteWhenExporting { code, .. })
@@ -179,8 +188,8 @@ impl IndexScheduler {
 
             let _ = handle_response(
                 target.remote_name,
-                retry(ctx.must_stop_processing, || {
-                    let mut request = ctx.agent.post(&url);
+                retry(ctx.must_stop_processing, &url, "creating index", |url| {
+                    let mut request = ctx.agent.post(url);
 
                     if let Some((import_data, origin, metadata)) = &task_network {
                         request = set_network_ureq_headers(request, import_data, origin, metadata);
@@ -199,17 +208,23 @@ impl IndexScheduler {
         if index_exists && options.override_settings {
             let _ = handle_response(
                 target.remote_name,
-                retry(ctx.must_stop_processing, || {
-                    let mut request = ctx.agent.patch(&url);
-                    if let Some((import_data, origin, metadata)) = &task_network {
-                        request = set_network_ureq_headers(request, import_data, origin, metadata);
-                    }
-                    if let Some(bearer) = &bearer {
-                        request = request.header(AUTHORIZATION, bearer);
-                    }
-                    let index_param = json!({ "primaryKey": primary_key });
-                    request.send_json(&index_param)
-                }),
+                retry(
+                    ctx.must_stop_processing,
+                    &url,
+                    "modifying existing index primary key",
+                    |url| {
+                        let mut request = ctx.agent.patch(url);
+                        if let Some((import_data, origin, metadata)) = &task_network {
+                            request =
+                                set_network_ureq_headers(request, import_data, origin, metadata);
+                        }
+                        if let Some(bearer) = &bearer {
+                            request = request.header(AUTHORIZATION, bearer);
+                        }
+                        let index_param = json!({ "primaryKey": primary_key });
+                        request.send_json(&index_param)
+                    },
+                ),
             )?;
         }
         if !index_exists || options.override_settings {
@@ -235,8 +250,8 @@ impl IndexScheduler {
 
             let _ = handle_response(
                 target.remote_name,
-                retry(ctx.must_stop_processing, || {
-                    let mut request = ctx.agent.patch(&url);
+                retry(ctx.must_stop_processing, &url, "sending settings", |url| {
+                    let mut request = ctx.agent.patch(url);
 
                     if let Some((import_data, origin, metadata)) = &task_network {
                         request = set_network_ureq_headers(request, import_data, origin, metadata);
@@ -250,7 +265,8 @@ impl IndexScheduler {
             )?;
         }
 
-        let fields_ids_map = ctx.index.fields_ids_map(ctx.index_rtxn)?;
+        let uid = AnyIndex::new(options.index_uid);
+        let fields_ids_map = ctx.index.fields_ids_map(ctx.index_rtxn).index_context(uid)?;
         let all_fields: Vec<_> = fields_ids_map.iter().map(|(id, _)| id).collect();
         let total_documents = ctx.universe.len() as u32;
         let (step, progress_step) = AtomicDocumentStep::new(total_documents);
@@ -445,12 +461,13 @@ impl IndexScheduler {
             })?;
 
         {
+            let url = url.to_string();
             let _ = handle_response(
                 target.remote_name,
-                retry(must_stop_processing, || {
+                retry(must_stop_processing, &url, "sending no index", |url| {
                     use http_client::ureq::http::header::CONTENT_TYPE;
 
-                    let mut request = agent.post(url.to_string());
+                    let mut request = agent.post(url);
                     let body = route::NetworkChange {
                         origin: network_change_origin.clone(),
                         message: route::Message::ExportNoIndexForRemote {
@@ -656,7 +673,7 @@ fn send_buffer<'a>(
     encoder.write_all(buffer).map_err(milli::Error::from).map_err(err)?;
     encoder.finish().map_err(milli::Error::from).map_err(err)?;
 
-    let res = retry(must_stop_processing, || {
+    let res = retry(must_stop_processing, documents_url, "sending documents", |documents_url| {
         let mut request = agent.post(documents_url);
         request = request.header("Content-Type", "application/x-ndjson");
         request = request.header("Content-Encoding", "gzip");
@@ -685,8 +702,8 @@ fn send_dsr<'a>(
     task_network: Option<&(ImportData, Origin, ImportMetadata)>,
 ) -> Result<ControlFlow<(), ()>> {
     let dsr_url = format!("{dsr_url}/{dsr_uid}");
-    let res = retry(must_stop_processing, || {
-        let mut request = agent.patch(&dsr_url);
+    let res = retry(must_stop_processing, &dsr_url, "sending DSR", |dsr_url| {
+        let mut request = agent.patch(dsr_url);
         request = request.header("Content-Type", "application/json");
         if let Some(bearer) = bearer {
             request = request.header(AUTHORIZATION, bearer);
@@ -710,7 +727,7 @@ fn send_dsr_clear<'a>(
     bearer: Option<&'a str>,
     task_network: Option<&(ImportData, Origin, ImportMetadata)>,
 ) -> Result<ControlFlow<(), ()>> {
-    let res = retry(must_stop_processing, || {
+    let res = retry(must_stop_processing, dsr_url, "sending DSR clear", |dsr_url| {
         let mut request = agent.delete(dsr_url);
         if let Some(bearer) = bearer {
             request = request.header(AUTHORIZATION, bearer);
@@ -753,17 +770,23 @@ fn handle_response(remote_name: Option<&str>, res: Result<Response>) -> Result<C
     }
 }
 
-fn retry<F>(must_stop_processing: &MustStopProcessing, send_request: F) -> Result<Response>
+fn retry<F>(
+    must_stop_processing: &MustStopProcessing,
+    url: impl AsRef<str>,
+    operation: &'static str,
+    send_request: F,
+) -> Result<Response>
 where
-    F: Fn() -> Result<Response, http_client::ureq::Error>,
+    F: Fn(&str) -> Result<Response, http_client::ureq::Error>,
 {
+    let url = url.as_ref();
     match backoff::retry(
         ExponentialBackoff::default(),
         || -> Result<Response, backoff::Error<ResponseError>> {
             if must_stop_processing.get() {
                 return Err(backoff::Error::Permanent(ResponseError::AbortedTask));
             }
-            match send_request() {
+            match send_request(url) {
                 Ok(response) => {
                     if response.status().is_success() {
                         Ok(response)
@@ -779,9 +802,9 @@ where
         },
     ) {
         Ok(response) => Ok(response),
-        Err(backoff::Error::Permanent(e)) => Err(response_error_into_error(e)),
+        Err(backoff::Error::Permanent(e)) => Err(response_error_into_error(e, url, operation)),
         Err(backoff::Error::Transient { err, retry_after: _ }) => {
-            Err(response_error_into_error(err))
+            Err(response_error_into_error(err, url, operation))
         }
     }
 }
@@ -805,7 +828,11 @@ fn into_backoff_error(failed_response: Response) -> backoff::Error<ResponseError
 }
 
 /// Converts a `ureq::Error` into an `Error`.
-fn response_error_into_error(error: ResponseError) -> Error {
+fn response_error_into_error(
+    error: ResponseError,
+    url: impl AsRef<str>,
+    operation: &'static str,
+) -> Error {
     #[derive(Deserialize)]
     struct MeiliError {
         message: String,
@@ -820,9 +847,11 @@ fn response_error_into_error(error: ResponseError) -> Error {
             Ok(MeiliError { message, code, r#type, link }) => {
                 Error::FromRemoteWhenExporting { message, code, r#type, link }
             }
-            Err(e) => io::Error::other(e.into_io()).into(),
+            Err(e) => io::Error::other(e.into_io()).http_context(url, operation),
         },
-        ResponseError::Transport(error) => io::Error::other(error.into_io()).into(),
+        ResponseError::Transport(error) => {
+            io::Error::other(error.into_io()).http_context(url, operation)
+        }
     }
 }
 

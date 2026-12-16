@@ -8,6 +8,7 @@ use meilisearch_types::dynamic_search_rules::{
 };
 use meilisearch_types::tasks::KindWithContent;
 
+use crate::error::HeedResultExt;
 use crate::{Error, Result};
 
 use super::DynamicSearchRules;
@@ -18,7 +19,7 @@ impl<'a> DynamicSearchRules<'a> {
         target_rule_uid: &RuleUid,
     ) -> Result<Option<DynamicSearchRuleTarget>> {
         let current = self.get(target_rule_uid)?;
-        let rtxn = self.index_scheduler.env.read_txn()?;
+        let rtxn = self.index_scheduler.env.read_txn().scheduler_context()?;
         let tasks_by_status = self
             .index_scheduler
             .queue
@@ -122,7 +123,7 @@ impl<'a> DynamicSearchRules<'a> {
     }
 
     pub fn targets(&self) -> Result<Targets> {
-        let rtxn = self.index_scheduler.env.read_txn()?;
+        let rtxn = self.index_scheduler.env.read_txn().scheduler_context()?;
         let tasks_by_status = self
             .index_scheduler
             .queue

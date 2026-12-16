@@ -3,6 +3,7 @@ use meilisearch_types::tasks::{KindWithContent, Status, Task};
 use time::OffsetDateTime;
 
 use super::UpgradeIndexScheduler;
+use crate::error::HeedErrorExt;
 use crate::queue::TaskQueue;
 use crate::upgrade::v1_49::LegacyDynamicSearchRulesStore;
 use crate::Result;
@@ -29,7 +30,7 @@ impl UpgradeIndexScheduler for MigrateDynamicSearchRules {
             .filter_map(|res| {
                 let (uid, rule) = match res {
                     Ok(value) => value,
-                    Err(err) => return Some(Err(err.into())),
+                    Err(err) => return Some(Err(err.scheduler_context())),
                 };
 
                 let Some(rule) = rule.into_dynamic_search_rule() else {

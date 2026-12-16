@@ -12,6 +12,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use super::autobatcher::{self, BatchKind};
+use crate::error::HeedResultExt;
 use crate::utils::ProcessingBatch;
 use crate::{Error, IndexScheduler, Result};
 
@@ -761,8 +762,9 @@ impl IndexScheduler {
         let mut primary_key = None;
         if index_already_exists {
             let index = self.index_mapper.index(rtxn, index_uid)?;
-            let rtxn = index.read_txn()?;
-            primary_key = index.primary_key(&rtxn)?.map(|pk| pk.to_string());
+            let rtxn = index.read_txn().index_context(index_uid)?;
+            primary_key =
+                index.primary_key(&rtxn).index_context(index_uid)?.map(|pk| pk.to_string());
         }
 
         let index_tasks = self.queue.tasks.index_tasks(rtxn, index_name)? & enqueued;

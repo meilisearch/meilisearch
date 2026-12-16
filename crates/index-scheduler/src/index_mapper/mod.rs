@@ -19,6 +19,7 @@ use uuid::Uuid;
 
 use self::index_map::IndexMap;
 use self::IndexStatus::{Available, BeingDeleted, Closing, Missing};
+use crate::error::{HeedErrorExt as _, HeedResultExt, IoResultExt, MilliResultExt};
 use crate::uuid_codec::UuidCodec;
 use crate::{Error, IndexBudget, IndexSchedulerOptions, Result};
 
@@ -198,10 +199,13 @@ impl<'e> IndexMapper<'e> {
             currently_updating_index: _,
         } = self;
 
-        let total_size: usize = [index_mapping.stat(rtxn)?, index_stats.stat(rtxn)?]
-            .iter()
-            .map(milli::heed::DatabaseStat::non_free_page_size)
-            .sum();
+        let total_size: usize = [
+            index_mapping.stat(rtxn).scheduler_context()?,
+            index_stats.stat(rtxn).scheduler_context()?,
+        ]
+        .iter()
+        .map(milli::heed::DatabaseStat::non_free_page_size)
+        .sum();
 
         Ok(total_size as u64)
     }
@@ -214,8 +218,12 @@ impl<'e> IndexMapper<'e> {
     ) -> Result<Self> {
         Ok(Self {
             index_map: Arc::new(RwLock::new(IndexMap::new(budget.index_count))),
-            index_mapping: dbo.create_database(wtxn, Some(db_name::INDEX_MAPPING))?,
-            index_stats: dbo.create_database(wtxn, Some(db_name::INDEX_STATS))?,
+            index_mapping: dbo
+                .create_database(wtxn, Some(db_name::INDEX_MAPPING))
+                .scheduler_context()?,
+            index_stats: dbo
+                .create_database(wtxn, Some(db_name::INDEX_STATS))
+                .scheduler_context()?,
             base_path: options.indexes_path.clone(),
             index_base_map_size: budget.map_size,
             index_growth_amount: options.index_growth_amount,
@@ -235,15 +243,16 @@ impl<'e> IndexMapper<'e> {
     ) -> Result<Index> {
         match self.index(&wtxn, name) {
             Ok(index) => {
-                wtxn.commit()?;
+                wtxn.commit().scheduler_context()?;
                 Ok(index)
             }
             Err(Error::IndexNotFound(_)) => {
                 let uuid = Uuid::new_v4();
-                self.index_mapping.put(&mut wtxn, name.uid(), &uuid)?;
+                self.index_mapping.put(&mut wtxn, name.uid(), &uuid).scheduler_context()?;
 
                 let index_path = self.index_path_from_uuid(uuid);
-                fs::create_dir_all(&index_path)?;
+                fs::create_dir_all(&index_path)
+                    .path_context(&index_path, "creating index directory")?;
 
                 // Error if the UUIDv4 somehow already exists in the map, since it should be fresh.
                 // This is very unlikely to happen in practice.
@@ -261,13 +270,13 @@ impl<'e> IndexMapper<'e> {
                         CreateOrOpen::Create { shards },
                     )
                     .map_err(|e| Error::from_milli(e, Some(uuid.to_string())))?;
-                let index_rtxn = index.read_txn()?;
+                let index_rtxn = index.read_txn().index_context(name)?;
                 let stats = crate::index_mapper::IndexStats::new(&index, &index_rtxn)
-                    .map_err(|e| Error::from_milli(e, Some(name.uid().to_string())))?;
+                    .index_context(name)?;
                 self.store_stats_of(&mut wtxn, name, &stats)?;
                 drop(index_rtxn);
 
-                wtxn.commit()?;
+                wtxn.commit().scheduler_context()?;
 
                 Ok(index)
             }
@@ -281,16 +290,17 @@ impl<'e> IndexMapper<'e> {
         let name = name.uid();
         let uuid = self
             .index_mapping
-            .get(&wtxn, name)?
+            .get(&wtxn, name)
+            .scheduler_context()?
             .ok_or_else(|| Error::IndexNotFound(name.to_string()))?;
 
         // Not an error if the index had no stats in cache.
-        self.index_stats.delete(&mut wtxn, &uuid)?;
+        self.index_stats.delete(&mut wtxn, &uuid).scheduler_context()?;
 
         // Once we retrieved the UUID of the index we remove it from the mapping table.
-        assert!(self.index_mapping.delete(&mut wtxn, name)?);
+        assert!(self.index_mapping.delete(&mut wtxn, name).scheduler_context()?);
 
-        wtxn.commit()?;
+        wtxn.commit().scheduler_context()?;
 
         let mut tries = 0;
         // Attempts to remove the index from the in-memory index map in a loop.
@@ -359,7 +369,7 @@ impl<'e> IndexMapper<'e> {
 
     pub fn exists<'a>(&self, rtxn: &RoTxn, name: impl IndexUid<'a>) -> Result<bool> {
         let name = name.uid();
-        Ok(self.index_mapping.get(rtxn, name)?.is_some())
+        Ok(self.index_mapping.get(rtxn, name).scheduler_context()?.is_some())
     }
 
     /// Resizes the maximum size of the specified index to the double of its current maximum size.
@@ -374,7 +384,8 @@ impl<'e> IndexMapper<'e> {
         let name = name.uid();
         let uuid = self
             .index_mapping
-            .get(rtxn, name)?
+            .get(rtxn, name)
+            .scheduler_context()?
             .ok_or_else(|| Error::IndexNotFound(name.to_string()))?;
 
         // We remove the index from the in-memory index map.
@@ -399,7 +410,8 @@ impl<'e> IndexMapper<'e> {
         let name = name.uid();
         let uuid = self
             .index_mapping
-            .get(rtxn, name)?
+            .get(rtxn, name)
+            .scheduler_context()?
             .ok_or_else(|| Error::IndexNotFound(name.to_string()))?;
 
         // We remove the index from the in-memory index map.
@@ -426,7 +438,8 @@ impl<'e> IndexMapper<'e> {
 
         let uuid = self
             .index_mapping
-            .get(rtxn, name)?
+            .get(rtxn, name)
+            .scheduler_context()?
             .ok_or_else(|| Error::IndexNotFound(name.to_string()))?;
 
         let mut tries = 0;
@@ -519,7 +532,7 @@ impl<'e> IndexMapper<'e> {
 
     pub fn index_uuid<'a>(&self, rtxn: &RoTxn, name: impl IndexUid<'a>) -> Result<Option<Uuid>> {
         let name = name.uid();
-        Ok(self.index_mapping.get(rtxn, name)?)
+        Ok(self.index_mapping.get(rtxn, name).scheduler_context()?)
     }
 
     pub fn rollback_index<'a>(
@@ -534,7 +547,8 @@ impl<'e> IndexMapper<'e> {
 
         let uuid = self
             .index_mapping
-            .get(rtxn, name)?
+            .get(rtxn, name)
+            .scheduler_context()?
             .ok_or_else(|| Error::IndexNotFound(name.to_string()))?;
 
         // take the lock to make sure noone is messing with the indexes while we rollback
@@ -593,10 +607,10 @@ impl<'e> IndexMapper<'e> {
         &self,
         rtxn: &'a RoTxn,
     ) -> Result<impl Iterator<Item = Result<I>> + 'a> {
-        Ok(self.index_mapping.iter(rtxn)?.filter_map(|res| {
+        Ok(self.index_mapping.iter(rtxn).scheduler_context()?.filter_map(|res| {
             let uid = match res {
                 Ok((name, _)) => name,
-                Err(err) => return Some(Err(err.into())),
+                Err(err) => return Some(Err(err.scheduler_context())),
             };
             I::try_from_uid(uid).ok().map(Ok)
         }))
@@ -608,15 +622,17 @@ impl<'e> IndexMapper<'e> {
         let rhs = rhs.uid();
         let lhs_uuid = self
             .index_mapping
-            .get(wtxn, lhs)?
+            .get(wtxn, lhs)
+            .scheduler_context()?
             .ok_or_else(|| Error::IndexNotFound(lhs.to_string()))?;
         let rhs_uuid = self
             .index_mapping
-            .get(wtxn, rhs)?
+            .get(wtxn, rhs)
+            .scheduler_context()?
             .ok_or_else(|| Error::IndexNotFound(rhs.to_string()))?;
 
-        self.index_mapping.put(wtxn, lhs, &rhs_uuid)?;
-        self.index_mapping.put(wtxn, rhs, &lhs_uuid)?;
+        self.index_mapping.put(wtxn, lhs, &rhs_uuid).scheduler_context()?;
+        self.index_mapping.put(wtxn, rhs, &lhs_uuid).scheduler_context()?;
 
         Ok(())
     }
@@ -627,13 +643,14 @@ impl<'e> IndexMapper<'e> {
         let new = new.uid();
         let uuid = self
             .index_mapping
-            .get(wtxn, current)?
+            .get(wtxn, current)
+            .scheduler_context()?
             .ok_or_else(|| Error::IndexNotFound(current.to_string()))?;
-        if self.index_mapping.get(wtxn, new)?.is_some() {
+        if self.index_mapping.get(wtxn, new).scheduler_context()?.is_some() {
             return Err(Error::IndexAlreadyExists(new.to_string()));
         }
-        self.index_mapping.delete(wtxn, current)?;
-        self.index_mapping.put(wtxn, new, &uuid)?;
+        self.index_mapping.delete(wtxn, current).scheduler_context()?;
+        self.index_mapping.put(wtxn, new, &uuid).scheduler_context()?;
         Ok(())
     }
 
@@ -646,14 +663,15 @@ impl<'e> IndexMapper<'e> {
         let index_uid_name = index_uid.uid();
         let uuid = self
             .index_mapping
-            .get(rtxn, index_uid_name)?
+            .get(rtxn, index_uid_name)
+            .scheduler_context()?
             .ok_or_else(|| Error::IndexNotFound(index_uid_name.to_string()))?;
 
-        match self.index_stats.get(rtxn, &uuid)? {
+        match self.index_stats.get(rtxn, &uuid).scheduler_context()? {
             Some(stats) => Ok(stats),
             None => {
                 let index = self.index(rtxn, index_uid)?;
-                let index_rtxn = index.read_txn()?;
+                let index_rtxn = index.read_txn().scheduler_context()?;
                 IndexStats::new(&index, &index_rtxn)
                     .map_err(|e| Error::from_milli(e, Some(uuid.to_string())))
             }
@@ -672,15 +690,16 @@ impl<'e> IndexMapper<'e> {
         let index_uid = index_uid.uid();
         let uuid = self
             .index_mapping
-            .get(wtxn, index_uid)?
+            .get(wtxn, index_uid)
+            .scheduler_context()?
             .ok_or_else(|| Error::IndexNotFound(index_uid.to_string()))?;
 
-        self.index_stats.put(wtxn, &uuid, stats)?;
+        self.index_stats.put(wtxn, &uuid, stats).scheduler_context()?;
         Ok(())
     }
 
     pub fn index_exists<'a>(&self, rtxn: &RoTxn, name: impl IndexUid<'a>) -> Result<bool> {
-        Ok(self.index_mapping.get(rtxn, name.uid())?.is_some())
+        Ok(self.index_mapping.get(rtxn, name.uid()).scheduler_context()?.is_some())
     }
 
     pub fn indexer_config(&self, runtime_features: RuntimeTogglableFeatures) -> IndexerConfig<'_> {
@@ -747,7 +766,7 @@ impl<'a> IndexUid<'a> for AnyIndex<'a> {
     }
 
     fn count(db: Database<Str, UuidCodec>, rtxn: &RoTxn) -> Result<u64> {
-        Ok(db.len(rtxn)?)
+        Ok(db.len(rtxn).scheduler_context()?)
     }
 }
 
@@ -764,11 +783,13 @@ impl<'a> IndexUid<'a> for UserIndex<'a> {
     }
 
     fn count(db: Database<Str, UuidCodec>, rtxn: &RoTxn) -> Result<u64> {
-        let reserved_index_count =
-            db.prefix_iter(rtxn, RESERVED_UID_PREFIX)?.try_fold(0, |count, res| {
-                res?;
-                Ok::<_, crate::Error>(count + 1)
-            })?;
+        let reserved_index_count = db
+            .prefix_iter(rtxn, RESERVED_UID_PREFIX)
+            .scheduler_context()?
+            .try_fold(0, |count, res| {
+            res.scheduler_context()?;
+            Ok::<_, crate::Error>(count + 1)
+        })?;
 
         Ok(AnyIndex::count(db, rtxn)?.saturating_sub(reserved_index_count))
     }
@@ -791,6 +812,6 @@ impl<'a> IndexUid<'a> for DsrIndex {
     }
 
     fn count(db: Database<Str, UuidCodec>, rtxn: &RoTxn) -> Result<u64> {
-        Ok(if db.get(rtxn, Self::dsr_uid())?.is_some() { 1 } else { 0 })
+        Ok(if db.get(rtxn, Self::dsr_uid()).scheduler_context()?.is_some() { 1 } else { 0 })
     }
 }
