@@ -75,6 +75,6 @@ impl Mappable for JsonLog {
 #[macro_export]
 macro_rules! json_log {
     ($value:expr) => {
-        crate::routes::JsonLog::from_ref($value).into_log()
+        $crate::routes::JsonLog::from_ref($value).into_log()
     };
 }
