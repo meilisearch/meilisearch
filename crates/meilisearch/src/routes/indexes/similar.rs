@@ -18,6 +18,7 @@ use utoipa::IntoParams;
 use super::ActionPolicy;
 use crate::analytics::Analytics;
 use crate::extractors::authentication::GuardedData;
+use crate::json_log;
 use crate::routes::indexes::similar_analytics::{SimilarAggregator, SimilarGET, SimilarPOST};
 use crate::search::{
     add_search_rules, perform_similar, RankingScoreThresholdSimilar, SimilarQuery, SimilarResult,
@@ -115,7 +116,7 @@ pub async fn similar_get(
 
     let similar = similar?;
 
-    debug!(returns = ?similar, "Similar get");
+    debug!(returns = json_log!(&similar), "Similar get");
     Ok(HttpResponse::Ok().json(similar))
 }
 
@@ -195,7 +196,7 @@ pub async fn similar_post(
 
     let similar = similar?;
 
-    debug!(returns = ?similar, "Similar post");
+    debug!(returns = json_log!(&similar), "Similar post");
     Ok(HttpResponse::Ok().json(similar))
 }
 
@@ -230,7 +231,7 @@ async fn similar(
     })
     .await;
 
-    debug!(progress = ?progress.accumulated_durations(), "Similar");
+    debug!(progress = json_log!(&progress.accumulated_durations()), "Similar");
 
     result?
 }

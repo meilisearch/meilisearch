@@ -19,6 +19,7 @@ use crate::documents_retrieval::{preprocess_filters, DocumentSearch};
 use crate::error::MeilisearchHttpError;
 use crate::extractors::authentication::policies::ActionPolicy;
 use crate::extractors::authentication::GuardedData;
+use crate::json_log;
 use crate::personalization::PersonalizationService;
 use crate::routes::parse_include_metadata_header;
 use crate::search::federated::types::PreprocessedQuery;
@@ -167,7 +168,7 @@ pub async fn multi_search_with_post(
         let federated_search = params.into_inner();
         debug!(
             request_uid = ?request_uid,
-            parameters = ?federated_search,
+            parameters = json_log!(&federated_search),
             "Multi-search"
         );
 
@@ -196,25 +197,26 @@ pub async fn multi_search_with_post(
                 .map(|(search_result, progress)| {
                     debug!(
                         request_uid = ?request_uid,
-                        returns = ?&search_result,
-                        progress = ?progress,
+                        returns = json_log!(&search_result),
+                        progress = json_log!(&progress),
                         "Federated-search"
                     );
                     HttpResponse::Ok().json(search_result)
                 }),
             None => document_retrieval.execute_multi(queries, index_scheduler, progress).await.map(
                 |(search_results, progress_by_query)| {
-                    debug!(
-                        request_uid = ?request_uid,
-                        returns = ?&search_results,
-                        progress = ?progress_by_query
+                    let progress_trace: IndexMap<String, String> = progress_by_query
                         .into_iter()
                         .flat_map(|(query_index, progress)| {
                             progress.into_iter().map(move |(key, value)| {
                                 ([query_index.as_str().to_string(), key].join(" -> "), value)
                             })
                         })
-                        .collect::<IndexMap<String, String>>(),
+                        .collect();
+                    debug!(
+                        request_uid = ?request_uid,
+                        returns = json_log!(&search_results),
+                        progress = json_log!(&progress_trace),
                         "Multi-search"
                     );
                     HttpResponse::Ok().json(SearchResults { results: search_results })
@@ -275,8 +277,8 @@ pub async fn legacy_multi_search_with_post(
 
     debug!(
         request_uid = ?request_uid,
-        federation = ?federation,
-        parameters = ?queries,
+        federation = json_log!(&federation),
+        parameters = json_log!(&queries),
         "Multi-search"
     );
 
@@ -364,23 +366,26 @@ pub async fn legacy_multi_search_with_post(
 
             analytics.publish(multi_aggregate, &req);
 
+            let search_result = search_result
+                .map_err(|(mut err, query_index)| {
+                    // Add the query index that failed as context for the error message.
+                    // We're doing it only here and not directly in the `WithIndex` trait so that the `with_index` function returns a different type
+                    // of result and we can benefit from static typing.
+                    if let Some(query_index) = query_index {
+                        err.message = format!("Inside `.queries[{query_index}]`: {}", err.message);
+                    }
+                    err
+                })
+                .map(|(search_result, _)| search_result);
+
             debug!(
                 request_uid = ?request_uid,
-                returns = ?search_result,
-                progress = ?progress.accumulated_durations(),
+                returns = json_log!(&search_result),
+                progress = json_log!(&progress.accumulated_durations()),
                 "Federated-search"
             );
 
-            let (search_result, _) = search_result.map_err(|(mut err, query_index)| {
-                // Add the query index that failed as context for the error message.
-                // We're doing it only here and not directly in the `WithIndex` trait so that the `with_index` function returns a different type
-                // of result and we can benefit from static typing.
-                if let Some(query_index) = query_index {
-                    err.message = format!("Inside `.queries[{query_index}]`: {}", err.message);
-                }
-                err
-            })?;
-            HttpResponse::Ok().json(search_result)
+            HttpResponse::Ok().json(search_result?)
         }
         None => {
             // Explicitly expect a `(ResponseError, usize)` for the error type rather than `ResponseError` only,
@@ -430,22 +435,24 @@ pub async fn legacy_multi_search_with_post(
             }
             analytics.publish(multi_aggregate, &req);
 
-            let search_results = search_results.map_err(|(mut err, query_index)| {
-                // Add the query index that failed as context for the error message.
-                // We're doing it only here and not directly in the `WithIndex` trait so that the `with_index` function returns a different type
-                // of result and we can benefit from static typing.
-                err.message = format!("Inside `.queries[{query_index}]`: {}", err.message);
-                err
-            })?;
+            let search_results = search_results
+                .map_err(|(mut err, query_index)| {
+                    // Add the query index that failed as context for the error message.
+                    // We're doing it only here and not directly in the `WithIndex` trait so that the `with_index` function returns a different type
+                    // of result and we can benefit from static typing.
+                    err.message = format!("Inside `.queries[{query_index}]`: {}", err.message);
+                    err
+                })
+                .map(|results| SearchResults { results });
 
             debug!(
                 request_uid = ?request_uid,
-                returns = ?search_results,
-                progress = ?progress.accumulated_durations(),
+                returns = json_log!(&search_results),
+                progress = json_log!(&progress.accumulated_durations()),
                 "Multi-search"
             );
 
-            HttpResponse::Ok().json(SearchResults { results: search_results })
+            HttpResponse::Ok().json(search_results?)
         }
     };
 

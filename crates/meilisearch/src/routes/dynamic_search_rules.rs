@@ -23,6 +23,7 @@ use utoipa::ToSchema;
 use crate::analytics::{Aggregate, Analytics};
 use crate::extractors::authentication::policies::ActionPolicy;
 use crate::extractors::authentication::GuardedData;
+use crate::json_log;
 use crate::proxy::{proxy, task_network_and_check_leader_and_version, Body};
 use crate::routes::indexes::documents::CustomMetadataQuery;
 use crate::routes::{SummarizedTaskView, PAGINATION_DEFAULT_LIMIT};
@@ -536,7 +537,7 @@ async fn update_or_create_rule(
     let task: SummarizedTaskView = task.into();
 
     analytics.publish(UpdateDynamicSearchRuleAnalytics, &req);
-    tracing::debug!(returns = ?task, "Update DSR");
+    tracing::debug!(returns = json_log!(&task), "Update DSR");
 
     Ok(HttpResponse::Accepted().json(task))
 }
@@ -639,7 +640,7 @@ async fn delete_rule(
 
     let task: SummarizedTaskView = task.into();
 
-    tracing::debug!(returns = ?task, "Delete DSR");
+    tracing::debug!(returns = json_log!(&task), "Delete DSR");
     Ok(HttpResponse::Accepted().json(task))
 }
 
@@ -698,6 +699,6 @@ async fn clear_rules(
 
     let task: SummarizedTaskView = task.into();
 
-    tracing::debug!(returns = ?task, "Clear DSRs");
+    tracing::debug!(returns = json_log!(&task), "Clear DSRs");
     Ok(HttpResponse::Accepted().json(task))
 }

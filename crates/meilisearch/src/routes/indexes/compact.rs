@@ -10,6 +10,7 @@ use tracing::debug;
 use super::ActionPolicy;
 use crate::analytics::Analytics;
 use crate::extractors::authentication::GuardedData;
+use crate::json_log;
 use crate::routes::SummarizedTaskView;
 
 #[routes::routes(
@@ -73,7 +74,7 @@ pub async fn compact(
         Err(e) => return Err(e.into()),
     };
 
-    debug!(returns = ?task, "Compact the {index_uid} index");
+    debug!(returns = json_log!(&task), "Compact the {index_uid} index");
     Ok(HttpResponse::Accepted().json(SummarizedTaskView::from(task)))
 }
 

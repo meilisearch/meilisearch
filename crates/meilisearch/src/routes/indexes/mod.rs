@@ -22,6 +22,7 @@ use super::{Pagination, PaginationView, SummarizedTaskView, PAGINATION_DEFAULT_L
 use crate::analytics::{Aggregate, Analytics};
 use crate::extractors::authentication::policies::*;
 use crate::extractors::authentication::GuardedData;
+use crate::json_log;
 use crate::proxy::{proxy, task_network_and_check_leader_and_version, Body};
 
 pub mod compact;
@@ -164,7 +165,7 @@ pub async fn list_indexes(
         .collect::<Vec<_>>();
     let ret = paginate.as_pagination().format_with(total, indexes);
 
-    debug!(returns = ?ret, "List indexes");
+    debug!(returns = json_log!(&ret), "List indexes");
     Ok(HttpResponse::Ok().json(ret))
 }
 
@@ -236,7 +237,7 @@ pub async fn create_index(
     req: HttpRequest,
     analytics: web::Data<Analytics>,
 ) -> Result<HttpResponse, ResponseError> {
-    debug!(parameters = ?body, "Create index");
+    debug!(parameters = json_log!(&body.0), "Create index");
 
     let network = index_scheduler.network();
     let task_network = task_network_and_check_leader_and_version(&req, &network)?;
@@ -274,7 +275,7 @@ pub async fn create_index(
         }
 
         let task = SummarizedTaskView::from(task);
-        debug!(returns = ?task, "Create index");
+        debug!(returns = json_log!(&task), "Create index");
 
         Ok(HttpResponse::Accepted().json(task))
     } else {
@@ -341,7 +342,7 @@ pub async fn get_index(
     let index = index_scheduler.user_index(&index_uid, auth_filter)?;
     let index_view = IndexView::new(index_uid.into_inner(), &index)?;
 
-    debug!(returns = ?index_view, "Get index");
+    debug!(returns = json_log!(&index_view), "Get index");
 
     Ok(HttpResponse::Ok().json(index_view))
 }
@@ -426,7 +427,7 @@ pub async fn update_index(
     req: HttpRequest,
     analytics: web::Data<Analytics>,
 ) -> Result<HttpResponse, ResponseError> {
-    debug!(parameters = ?body, "Update index");
+    debug!(parameters = json_log!(&body.0), "Update index");
 
     let network = index_scheduler.network();
     let task_network = task_network_and_check_leader_and_version(&req, &network)?;
@@ -476,7 +477,7 @@ pub async fn update_index(
 
     let task = SummarizedTaskView::from(task);
 
-    debug!(returns = ?task, "Update index");
+    debug!(returns = json_log!(&task), "Update index");
     Ok(HttpResponse::Accepted().json(task))
 }
 
@@ -538,7 +539,7 @@ pub async fn delete_index(
 
     let task = SummarizedTaskView::from(task);
 
-    debug!(returns = ?task, "Delete index");
+    debug!(returns = json_log!(&task), "Delete index");
 
     Ok(HttpResponse::Accepted().json(task))
 }

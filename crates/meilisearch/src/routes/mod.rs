@@ -457,7 +457,7 @@ async fn get_stats(
     let stats =
         create_all_stats((*index_scheduler).clone(), (*auth_controller).clone(), filters, params)?;
 
-    debug!(returns = ?stats, "Get stats");
+    debug!(returns = crate::json_log!(&stats), "Get stats");
     Ok(HttpResponse::Ok().json(stats))
 }
 

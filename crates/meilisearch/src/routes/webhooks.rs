@@ -29,6 +29,7 @@ use WebhooksError::*;
 use crate::analytics::{Aggregate, Analytics};
 use crate::extractors::authentication::policies::ActionPolicy;
 use crate::extractors::authentication::GuardedData;
+use crate::json_log;
 
 #[routes::routes(
     routes(
@@ -143,7 +144,7 @@ async fn get_webhooks(
         .collect::<Vec<_>>();
     let results = WebhookResults { results };
 
-    debug!(returns = ?results, "Get webhooks");
+    debug!(returns = json_log!(&results), "Get webhooks");
     Ok(HttpResponse::Ok().json(results))
 }
 
@@ -325,7 +326,7 @@ async fn get_webhook(
     let webhook = webhooks.webhooks.remove(&uuid).ok_or(WebhookNotFound(uuid))?;
     let webhook = WebhookWithMetadataRedactedAuthorization::from(uuid, webhook);
 
-    debug!(returns = ?webhook, "Get webhook");
+    debug!(returns = json_log!(&webhook), "Get webhook");
     Ok(HttpResponse::Ok().json(webhook))
 }
 
@@ -396,7 +397,7 @@ async fn post_webhook(
     analytics.publish(PostWebhooksAnalytics, &req);
 
     let response = WebhookWithMetadataRedactedAuthorization::from(uuid, webhook);
-    debug!(returns = ?response, "Post webhook");
+    debug!(returns = json_log!(&response), "Post webhook");
     Ok(HttpResponse::Created().json(response))
 }
 
@@ -466,7 +467,7 @@ async fn patch_webhook(
     analytics.publish(PatchWebhooksAnalytics, &req);
 
     let response = WebhookWithMetadataRedactedAuthorization::from(uuid, webhook);
-    debug!(returns = ?response, "Patch webhook");
+    debug!(returns = json_log!(&response), "Patch webhook");
     Ok(HttpResponse::Ok().json(response))
 }
 
