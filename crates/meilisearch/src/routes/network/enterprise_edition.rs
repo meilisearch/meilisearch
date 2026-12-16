@@ -30,6 +30,7 @@ use crate::analytics::Analytics;
 use crate::error::MeilisearchHttpError;
 use crate::extractors::authentication::policies::ActionPolicy;
 use crate::extractors::authentication::GuardedData;
+use crate::json_log;
 use crate::proxy::{self, proxy, Body, ProxyError};
 use crate::routes::tasks::AllTasks;
 use crate::routes::SummarizedTaskView;
