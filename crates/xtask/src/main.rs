@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 use std::process::Stdio;
 
 use anyhow::Context;
@@ -81,13 +81,9 @@ fn list_duplicated_dependencies() -> anyhow::Result<()> {
     let output = String::from_utf8(output.stdout)?;
 
     // cargo tree lists a package once per feature set, so keep only the names with several versions.
-    let mut versions_by_name: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    for line in output.lines().filter(|line| !line.is_empty()) {
-        let name = line.split(' ').next().unwrap_or(line);
-        versions_by_name.entry(name).or_default().push(line);
-    }
-    for mut versions in versions_by_name.into_values() {
-        versions.dedup();
+    let mut lines: Vec<&str> = output.lines().filter(|line| !line.is_empty()).collect();
+    lines.dedup();
+    for versions in lines.chunk_by(|a, b| a.split(' ').next() == b.split(' ').next()) {
         if versions.len() > 1 {
             println!("{}", versions.join("\n"));
         }
