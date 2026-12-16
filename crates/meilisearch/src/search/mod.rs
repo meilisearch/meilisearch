@@ -69,6 +69,11 @@ pub const DEFAULT_HIGHLIGHT_POST_TAG: fn() -> String = || "</em>".to_string();
 pub const DEFAULT_SEMANTIC_RATIO: fn() -> SemanticRatio = || SemanticRatio(0.5);
 pub const INCLUDE_METADATA_HEADER: &str = "Meili-Include-Metadata";
 
+static MAX_CROP_MARKER_LEN: LazyLock<usize> =
+    LazyLock::new(|| fetch_from_env_or("MEILI_EXPERIMENTAL_MAX_CROP_MARKER_LEN", 100));
+static MAX_HIGHLIGHT_TAG_LEN: LazyLock<usize> =
+    LazyLock::new(|| fetch_from_env_or("MEILI_EXPERIMENTAL_MAX_HIGHLIGHT_TAG_LEN", 100));
+
 /// Configuration for [personalized search](https://www.meilisearch.com/docs/learn/personalization/making_personalized_search_queries) results.
 ///
 /// When enabled, results are tailored to the user profile described in `userContext`.
@@ -1878,11 +1883,6 @@ fn check_format_limits(query: &SearchQuery) -> Result<(), ResponseError> {
 
     Ok(())
 }
-
-static MAX_CROP_MARKER_LEN: LazyLock<usize> =
-    LazyLock::new(|| fetch_from_env_or("MEILI_EXPERIMENTAL_MAX_CROP_MARKER_LEN", 100));
-static MAX_HIGHLIGHT_TAG_LEN: LazyLock<usize> =
-    LazyLock::new(|| fetch_from_env_or("MEILI_EXPERIMENTAL_MAX_HIGHLIGHT_TAG_LEN", 100));
 
 pub struct SearchParams {
     pub index_uid: String,
