@@ -10,7 +10,7 @@ use actix_web::dev::ServiceResponse;
 use actix_web::http::StatusCode;
 use byte_unit::{Byte, Unit};
 use clap::Parser;
-use meilisearch::option::{IndexerOpts, CliMaxMemory, MaxThreads, Opt};
+use meilisearch::option::{CliMaxMemory, IndexerOpts, MaxThreads, Opt};
 use meilisearch::setup_meilisearch;
 use std::sync::LazyLock;
 use tempfile::TempDir;
