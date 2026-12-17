@@ -15,7 +15,7 @@ use crate::progress::EmbedderStats;
 use crate::vector::error::{EmbedError, EmbedErrorKind, NewEmbedderError};
 use crate::vector::json_template::{InjectableValue, JsonTemplate};
 use crate::vector::{DistributionShift, Embedding, SearchQuery, REQUEST_PARALLELISM};
-use crate::ThreadPoolNoAbort;
+use crate::{fetch_from_env_or, ThreadPoolNoAbort};
 
 type UreqResponse = http_client::ureq::http::Response<http_client::ureq::Body>;
 
@@ -216,10 +216,7 @@ impl Embedder {
     ) -> Result<Self, NewEmbedderError> {
         let bearer = options.api_key.as_deref().map(|api_key| format!("Bearer {api_key}"));
 
-        let timeout = std::env::var("MEILI_EXPERIMENTAL_REST_EMBEDDER_TIMEOUT_SECONDS")
-            .ok()
-            .map(|p| p.parse().unwrap())
-            .unwrap_or(30);
+        let timeout = fetch_from_env_or("MEILI_EXPERIMENTAL_REST_EMBEDDER_TIMEOUT_SECONDS", 30);
 
         let config = http_client::ureq::config::Config::builder()
             .prepare(|config| {
@@ -243,10 +240,7 @@ impl Embedder {
         let response = Response::new(options.response, &request)?;
 
         let max_retry_duration =
-            std::env::var("MEILI_EXPERIMENTAL_REST_EMBEDDER_MAX_RETRY_DURATION_SECONDS")
-                .ok()
-                .map(|p| p.parse().unwrap())
-                .unwrap_or(60);
+            fetch_from_env_or("MEILI_EXPERIMENTAL_REST_EMBEDDER_MAX_RETRY_DURATION_SECONDS", 60);
 
         let max_retry_duration = std::time::Duration::from_secs(max_retry_duration);
 

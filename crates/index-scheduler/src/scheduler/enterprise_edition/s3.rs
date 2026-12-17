@@ -24,13 +24,7 @@ impl IndexScheduler {
             .map_err(|e| anyhow::anyhow!("Failed to read web identity token file: {e}"))?;
 
         let duration: u32 =
-            match std::env::var("MEILI_EXPERIMENTAL_S3_WEB_IDENTITY_TOKEN_DURATION_SECONDS") {
-                Ok(s) => s.parse()?,
-                Err(VarError::NotPresent) => 3600,
-                Err(VarError::NotUnicode(e)) => {
-                    anyhow::bail!("Invalid duration: {e:?}")
-                }
-            };
+            fetch_from_env_or("MEILI_EXPERIMENTAL_S3_WEB_IDENTITY_TOKEN_DURATION_SECONDS", 3600);
 
         let form_data = [
             ("Action", "AssumeRoleWithWebIdentity"),

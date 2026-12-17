@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Duration;
-use std::{env, fmt, fs};
+use std::{fmt, fs};
 
 use byte_unit::{Byte, ParseError, UnitType};
 use clap::Parser;
@@ -17,7 +17,7 @@ use meilisearch_types::features::InstanceTogglableFeatures;
 use meilisearch_types::milli::update::{
     EmbedderFailureModes, S3SnapshotOptions, StaticIndexerConfig,
 };
-use meilisearch_types::milli::ThreadPoolNoAbortBuilder;
+use meilisearch_types::milli::{fetch_from_env_or, ThreadPoolNoAbortBuilder};
 use rustls::server::{ServerSessionMemoryCache, WebPkiClientVerifier};
 use rustls::RootCertStore;
 use rustls_pemfile::{certs, ec_private_keys, rsa_private_keys};
@@ -538,13 +538,9 @@ impl Opt {
         // Parse the args to get the config_file_path.
         let mut opts = Opt::parse();
         let mut config_read_from = None;
-        let user_specified_config_file_path = opts
-            .config_file_path
-            .clone()
-            .or_else(|| env::var("MEILI_CONFIG_FILE_PATH").map(PathBuf::from).ok());
-        let config_file_path = user_specified_config_file_path
-            .clone()
-            .unwrap_or_else(|| PathBuf::from(DEFAULT_CONFIG_FILE_PATH));
+        let config_file_path = opts.config_file_path.clone().unwrap_or_else(|| {
+            fetch_from_env_or("MEILI_CONFIG_FILE_PATH", PathBuf::from(DEFAULT_CONFIG_FILE_PATH))
+        });
 
         match std::fs::read_to_string(&config_file_path) {
             Ok(config) => {
@@ -562,14 +558,12 @@ impl Opt {
                 config_read_from = Some(config_file_path);
             }
             Err(e) => {
-                if let Some(path) = user_specified_config_file_path {
-                    // If we have an error while reading the file defined by the user.
-                    anyhow::bail!(
-                        "unable to open or read the {:?} configuration file: {}.",
-                        path,
-                        e,
-                    )
-                }
+                // If we have an error while reading the file defined by the user.
+                anyhow::bail!(
+                    "unable to open or read the {:?} configuration file: {}.",
+                    config_file_path,
+                    e,
+                )
             }
         }
 
