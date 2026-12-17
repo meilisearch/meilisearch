@@ -84,9 +84,20 @@ fn list_duplicated_dependencies() -> anyhow::Result<()> {
     lines.dedup();
     for versions in lines.chunk_by(|a, b| a.split(' ').next() == b.split(' ').next()) {
         if versions.len() > 1 {
-            println!("{}", versions.join("\n"));
+            for version in versions {
+                let (name, version) = version.split_once(" v").unwrap();
+                println!("{name}@{version}");
+            }
         }
     }
+
+    eprintln!();
+    eprintln!("You can list the tree of dependencies importing a particular dependency:");
+    eprintln!("    cargo tree --target all -i <crate>@<version>");
+    eprintln!();
+    eprintln!("You can list the different dependencies versions by omitting the version:");
+    eprintln!("    cargo tree --target all -i <crate>");
+
     Ok(())
 }
 
