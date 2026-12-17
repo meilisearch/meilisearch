@@ -144,7 +144,13 @@ impl PartialOrd for WeightedScoreValue {
                         if (left - right).abs() <= f64::EPSILON {
                             Ordering::Equal
                         } else {
-                            left.partial_cmp(right).unwrap()
+                            let order = left.partial_cmp(right).unwrap();
+                            // when ascending, the smallest distance has the best score
+                            if *left_asc {
+                                order.reverse()
+                            } else {
+                                order
+                            }
                         }
                     }
                 })
