@@ -524,7 +524,7 @@ async fn non_streamed_chat(
 
     let config = Config::new(&chat_settings);
     let client = Client::with_config(index_scheduler.ip_policy().clone(), config);
-    let auth_token = extract_token_from_request(&req)?.unwrap();
+    let auth_token = extract_token_from_request(&req)?.unwrap_or_default();
     let system_role = chat_settings.source.system_role(&chat_completion.model);
     // TODO do function support later
     let _function_support = setup_search_tool(
@@ -651,7 +651,7 @@ async fn streamed_chat(
     let start_time = time::OffsetDateTime::now_utc();
 
     let config = Config::new(&chat_settings);
-    let auth_token = extract_token_from_request(&req)?.unwrap().to_string();
+    let auth_token = extract_token_from_request(&req)?.unwrap_or_default().to_string();
     let system_role = chat_settings.source.system_role(&chat_completion.model);
     let function_support = setup_search_tool(
         &index_scheduler,
