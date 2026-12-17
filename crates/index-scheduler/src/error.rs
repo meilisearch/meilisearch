@@ -610,6 +610,12 @@ mod milli_error {
         }
     }
 
+    impl MilliErrorExt for milli::InternalError {
+        fn index_context<'a>(self, uid: impl IndexUid<'a>) -> Error {
+            milli::Error::from(self).index_context(uid)
+        }
+    }
+
     pub trait MilliResultExt<T> {
         fn index_context<'a>(self, uid: impl IndexUid<'a>) -> Result<T, Error>;
     }
