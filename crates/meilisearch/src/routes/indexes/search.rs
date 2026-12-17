@@ -593,7 +593,7 @@ pub async fn search_with_url_query(
 
         let (search_result, progress) = search_result?;
 
-        debug!(request_uid = ?request_uid, returns = nested_log!(&search_result, "hits"), progress = nested_log!(&progress), "Search get");
+        debug!(request_uid = ?request_uid, returns = nested_log!(&search_result, count:"hits"), progress = nested_log!(&progress), "Search get");
 
         Ok(HttpResponse::Ok().json(search_result))
     } else {
@@ -659,7 +659,7 @@ pub async fn legacy_search_with_url_query(
 
     let search_result = search_result?;
 
-    debug!(request_uid = ?request_uid, returns = nested_log!(&search_result, "hits"), progress = nested_log!(&progress.accumulated_durations()), "Search get");
+    debug!(request_uid = ?request_uid, returns = nested_log!(&search_result, count:"hits"), progress = nested_log!(&progress.accumulated_durations()), "Search get");
 
     Ok(HttpResponse::Ok().json(search_result))
 }
@@ -912,7 +912,7 @@ pub async fn search_with_post(
 
         let (search_result, progress) = search_result?;
 
-        debug!(request_uid = ?request_uid, returns = nested_log!(&search_result, "hits"), progress = nested_log!(&progress), "Search post");
+        debug!(request_uid = ?request_uid, returns = nested_log!(&search_result, count:"hits"), progress = nested_log!(&progress), "Search post");
 
         Ok(HttpResponse::Ok().json(search_result))
     } else {
@@ -979,7 +979,7 @@ pub async fn legacy_search_with_post(
 
     let search_result = search_result?;
 
-    debug!(request_uid = ?request_uid, returns = nested_log!(&search_result, "hits"), progress = nested_log!(&progress.accumulated_durations()), "Search post");
+    debug!(request_uid = ?request_uid, returns = nested_log!(&search_result, count:"hits"), progress = nested_log!(&progress.accumulated_durations()), "Search post");
 
     Ok(HttpResponse::Ok().json(search_result))
 }

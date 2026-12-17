@@ -373,7 +373,7 @@ pub async fn search(
 
     let search_result = search_result?;
 
-    debug!(returns = nested_log!(&search_result), "Facet search");
+    debug!(returns = nested_log!(&search_result, count:"facetHits"), "Facet search");
     Ok(HttpResponse::Ok().json(search_result))
 }
 

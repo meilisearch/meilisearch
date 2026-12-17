@@ -197,7 +197,7 @@ pub async fn multi_search_with_post(
                 .map(|(search_result, progress)| {
                     debug!(
                         request_uid = ?request_uid,
-                        returns = nested_log!(&search_result, "hits"),
+                        returns = nested_log!(&search_result, count:"hits"),
                         progress = nested_log!(&progress),
                         "Federated-search"
                     );
@@ -215,7 +215,7 @@ pub async fn multi_search_with_post(
                         .collect();
                     debug!(
                         request_uid = ?request_uid,
-                        returns = nested_log!(&search_results, "hits"),
+                        returns = nested_log!(&search_results, count:"hits"),
                         progress = nested_log!(&progress_trace),
                         "Multi-search"
                     );
@@ -380,7 +380,7 @@ pub async fn legacy_multi_search_with_post(
 
             debug!(
                 request_uid = ?request_uid,
-                returns = nested_log!(&search_result, "hits"),
+                returns = nested_log!(&search_result, count:"hits"),
                 progress = nested_log!(&progress.accumulated_durations()),
                 "Federated-search"
             );
@@ -447,7 +447,7 @@ pub async fn legacy_multi_search_with_post(
 
             debug!(
                 request_uid = ?request_uid,
-                returns = nested_log!(&search_results, "hits"),
+                returns = nested_log!(&search_results, count:"hits"),
                 progress = nested_log!(&progress.accumulated_durations()),
                 "Multi-search"
             );

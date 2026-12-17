@@ -77,7 +77,10 @@ async fn get_network(
     index_scheduler.features().check_network("Using the /network route")?;
 
     let mut network = index_scheduler.network();
-    debug!(returns = nested_log!(&network), "Get network");
+    debug!(
+        returns = nested_log!(&network, redact:"searchApiKey", redact:"writeApiKey"),
+        "Get network"
+    );
     network.hide_secrets();
     Ok(HttpResponse::Ok().json(network))
 }

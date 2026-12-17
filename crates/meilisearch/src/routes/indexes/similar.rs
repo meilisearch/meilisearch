@@ -196,7 +196,7 @@ pub async fn similar_post(
 
     let similar = similar?;
 
-    debug!(returns = nested_log!(&similar), "Similar post");
+    debug!(returns = nested_log!(&similar, count:"hits"), "Similar post");
     Ok(HttpResponse::Ok().json(similar))
 }
 

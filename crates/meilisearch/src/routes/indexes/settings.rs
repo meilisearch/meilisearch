@@ -185,7 +185,7 @@ macro_rules! make_setting_route {
                 let index_uid = IndexUid::try_from(index_uid.into_inner())?;
 
                 let body = body.into_inner();
-                debug!(parameters = nested_log!(&body), "Update settings");
+                debug!(parameters = nested_log!(&body, redact:"apiKey"), "Update settings");
 
                 #[allow(clippy::redundant_closure_call)]
                 analytics.publish(
@@ -597,7 +597,7 @@ pub async fn update_all(
     let index_uid = IndexUid::try_from(index_uid.into_inner())?;
 
     let new_settings: Settings<Unchecked> = body.into_inner();
-    debug!(parameters = nested_log!(&new_settings), "Update all settings");
+    debug!(parameters = nested_log!(&new_settings, redact:"apiKey"), "Update all settings");
 
     analytics.publish(
         SettingsAnalytics {
