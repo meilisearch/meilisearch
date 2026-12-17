@@ -106,7 +106,7 @@ mod test {
     use crate::progress::Progress;
     use crate::update::new::document::DocumentContext;
     use crate::update::new::indexer::document_changes::{extract, Extractor, IndexingContext};
-    use crate::update::new::indexer::DocumentDeletion;
+    use crate::update::new::indexer::{DocumentDeletion, MaxMemoryByThread};
     use crate::update::new::steps::IndexingStep;
     use crate::update::new::thread_local::{MostlySend, ThreadLocal};
     use crate::update::new::DocumentChange;
@@ -176,7 +176,7 @@ mod test {
             fields_ids_map_store: &fields_ids_map_store,
             must_stop_processing: &MustStopProcessing::default(),
             progress: &Progress::quiet(),
-            grenad_parameters: &Default::default(),
+            max_memory_by_thread: &MaxMemoryByThread::unlimited(),
             embedder_failure_modes: EmbedderFailureModes::default(),
         };
 

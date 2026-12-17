@@ -15,10 +15,10 @@ use crate::update::new::extract::searchable::OneOrTwoTokenizers;
 use crate::update::new::indexer::document_changes::{
     extract, DocumentChanges, Extractor, IndexingContext,
 };
-use crate::update::new::indexer::settings_change_extract;
 use crate::update::new::indexer::settings_changes::{
     DocumentsIndentifiers, SettingsChangeExtractor,
 };
+use crate::update::new::indexer::{settings_change_extract, MaxMemoryByThread};
 use crate::update::new::ref_cell_ext::RefCellExt as _;
 use crate::update::new::steps::IndexingStep;
 use crate::update::new::thread_local::{FullySend, ThreadLocal};
@@ -29,7 +29,7 @@ use crate::{FieldId, PatternMatch, Result, UserError, MAX_POSITION_PER_ATTRIBUTE
 pub struct WordPairProximityDocidsExtractorData<'a> {
     tokenizer: DocumentTokenizer<'a>,
     searchable_attributes: Option<Vec<&'a str>>,
-    max_memory_by_thread: Option<usize>,
+    max_memory_by_thread: MaxMemoryByThread,
     buckets: usize,
 }
 
@@ -39,7 +39,7 @@ impl<'extractor> Extractor<'extractor> for WordPairProximityDocidsExtractorData<
     fn init_data(&self, extractor_alloc: &'extractor Bump) -> Result<Self::Data> {
         Ok(RefCell::new(BalancedCaches::new_in(
             self.buckets,
-            self.max_memory_by_thread,
+            self.max_memory_by_thread.get(),
             extractor_alloc,
         )))
     }
@@ -96,7 +96,7 @@ impl WordPairProximityDocidsExtractor {
         let extractor_data = WordPairProximityDocidsExtractorData {
             tokenizer: document_tokenizer,
             searchable_attributes: indexing_context.index.user_defined_searchable_fields(&rtxn)?,
-            max_memory_by_thread: indexing_context.grenad_parameters.max_memory_by_thread(),
+            max_memory_by_thread: *indexing_context.max_memory_by_thread,
             buckets: rayon::current_num_threads(),
         };
         let datastore = ThreadLocal::new();
@@ -319,7 +319,7 @@ impl WordPairProximityDocidsExtractor {
 
         let extractor_data = WordPairProximityDocidsSettingsExtractorData {
             tokenizers,
-            max_memory_by_thread: indexing_context.grenad_parameters.max_memory_by_thread(),
+            max_memory_by_thread: *indexing_context.max_memory_by_thread,
             buckets: rayon::current_num_threads(),
             settings_delta,
         };
@@ -571,7 +571,7 @@ fn process_document_tokens<'doc>(
 
 pub struct WordPairProximityDocidsSettingsExtractorData<'a, SD> {
     tokenizers: OneOrTwoTokenizers<'a>,
-    max_memory_by_thread: Option<usize>,
+    max_memory_by_thread: MaxMemoryByThread,
     buckets: usize,
     settings_delta: &'a SD,
 }
@@ -584,7 +584,7 @@ impl<'extractor, SD: SettingsDelta + Sync> SettingsChangeExtractor<'extractor>
     fn init_data<'doc>(&'doc self, extractor_alloc: &'extractor Bump) -> crate::Result<Self::Data> {
         Ok(RefCell::new(BalancedCaches::new_in(
             self.buckets,
-            self.max_memory_by_thread,
+            self.max_memory_by_thread.get(),
             extractor_alloc,
         )))
     }

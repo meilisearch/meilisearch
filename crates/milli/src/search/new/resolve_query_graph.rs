@@ -1,5 +1,6 @@
 #![allow(clippy::too_many_arguments)]
 
+use std::borrow::Cow;
 use std::collections::VecDeque;
 
 use fxhash::FxHashMap;
@@ -39,7 +40,7 @@ pub fn compute_query_term_subset_docids(
     // TODO use the MultiOps trait to do large intersections
     for word in term.all_single_words_except_prefix_db(ctx)? {
         if let Some(word_docids) = ctx.word_docids(universe, word)? {
-            docids |= word_docids;
+            docids |= &*word_docids;
         }
     }
     for phrase in term.all_phrases(ctx)? {
@@ -48,7 +49,7 @@ pub fn compute_query_term_subset_docids(
 
     if let Some(prefix) = term.use_prefix_db(ctx) {
         if let Some(prefix_docids) = ctx.word_prefix_docids(universe, prefix)? {
-            docids |= prefix_docids;
+            docids |= &*prefix_docids;
         }
     }
 
@@ -67,7 +68,7 @@ pub fn compute_query_term_subset_docids_within_field_id(
     let mut docids = RoaringBitmap::new();
     for word in term.all_single_words_except_prefix_db(ctx)? {
         if let Some(word_fid_docids) = ctx.get_db_word_fid_docids(universe, word.interned(), fid)? {
-            docids |= word_fid_docids;
+            docids |= &*word_fid_docids;
         }
     }
 
@@ -75,7 +76,9 @@ pub fn compute_query_term_subset_docids_within_field_id(
         // There may be false positives when resolving a phrase, so we're not
         // guaranteed that all of its words are within a single fid.
         if let Some(word) = phrase.words(ctx).iter().flatten().next() {
-            if let Some(word_fid_docids) = ctx.get_db_word_fid_docids(universe, *word, fid)? {
+            if let Some(word_fid_docids) =
+                ctx.get_db_word_fid_docids(universe, *word, fid)?.map(Cow::into_owned)
+            {
                 docids |= ctx.get_phrase_docids(phrase)? & word_fid_docids;
             }
         }
@@ -85,7 +88,7 @@ pub fn compute_query_term_subset_docids_within_field_id(
         if let Some(word_fid_docids) =
             ctx.get_db_word_prefix_fid_docids(universe, word_prefix.interned(), fid)?
         {
-            docids |= word_fid_docids;
+            docids |= &*word_fid_docids;
         }
     }
 
@@ -103,7 +106,7 @@ pub fn compute_query_term_subset_docids_within_position(
         if let Some(word_position_docids) =
             ctx.get_db_word_position_docids(universe, word.interned(), position)?
         {
-            docids |= word_position_docids;
+            docids |= &*word_position_docids;
         }
     }
 
@@ -112,7 +115,7 @@ pub fn compute_query_term_subset_docids_within_position(
         // so instead we just check the first one.
         if let Some(word) = phrase.words(ctx).iter().flatten().next() {
             if let Some(word_position_docids) =
-                ctx.get_db_word_position_docids(universe, *word, position)?
+                ctx.get_db_word_position_docids(universe, *word, position)?.map(Cow::into_owned)
             {
                 docids |= ctx.get_phrase_docids(phrase)? & word_position_docids;
             }
@@ -123,7 +126,7 @@ pub fn compute_query_term_subset_docids_within_position(
         if let Some(word_position_docids) =
             ctx.get_db_word_prefix_position_docids(universe, word_prefix.interned(), position)?
         {
-            docids |= word_position_docids;
+            docids |= &*word_position_docids;
         }
     }
     Ok(docids)
@@ -197,9 +200,9 @@ pub fn compute_phrase_docids(
     for word in words.iter().flatten().copied() {
         if let Some(word_docids) = ctx.word_docids(None, Word::Original(word))? {
             if let Some(candidates) = candidates.as_mut() {
-                *candidates &= word_docids;
+                *candidates &= &*word_docids;
             } else {
-                candidates = Some(word_docids);
+                candidates = Some(word_docids.into_owned());
             }
         } else {
             return Ok(RoaringBitmap::new());
@@ -214,7 +217,7 @@ pub fn compute_phrase_docids(
 
     for win in words.windows(winsize) {
         // Get all the documents with the matching distance for each word pairs.
-        let mut bitmaps = Vec::with_capacity(winsize.pow(2));
+        let mut bitmaps = Vec::<Cow<RoaringBitmap>>::with_capacity(winsize.pow(2));
         for (offset, &s1) in win
             .iter()
             .enumerate()
@@ -227,8 +230,11 @@ pub fn compute_phrase_docids(
                 .filter_map(|(index, word)| word.as_ref().map(|word| (index, word)))
             {
                 if dist == 0 {
-                    match ctx.get_db_word_pair_proximity_docids(None, s1, s2, 1)? {
-                        Some(m) => bitmaps.push(m),
+                    match ctx
+                        .get_db_word_pair_proximity_docids(None, s1, s2, 1)?
+                        .map(Cow::into_owned)
+                    {
+                        Some(m) => bitmaps.push(Cow::Owned(m)),
                         // If there are no documents for this pair, there will be no
                         // results for the phrase query.
                         None => return Ok(RoaringBitmap::new()),
@@ -236,8 +242,9 @@ pub fn compute_phrase_docids(
                 } else {
                     let mut bitmap = RoaringBitmap::new();
                     for dist in 0..=dist {
-                        if let Some(m) =
-                            ctx.get_db_word_pair_proximity_docids(None, s1, s2, dist as u8 + 1)?
+                        if let Some(m) = ctx
+                            .get_db_word_pair_proximity_docids(None, s1, s2, dist as u8 + 1)?
+                            .map(Cow::into_owned)
                         {
                             bitmap |= m;
                         }
@@ -245,7 +252,7 @@ pub fn compute_phrase_docids(
                     if bitmap.is_empty() {
                         return Ok(bitmap);
                     } else {
-                        bitmaps.push(bitmap);
+                        bitmaps.push(Cow::Owned(bitmap));
                     }
                 }
             }
@@ -256,7 +263,7 @@ pub fn compute_phrase_docids(
 
         // TODO use MultiOps intersection which and remove the above sort
         for bitmap in bitmaps {
-            candidates &= bitmap;
+            candidates &= &*bitmap;
 
             // There will be no match, return early
             if candidates.is_empty() {
@@ -264,5 +271,6 @@ pub fn compute_phrase_docids(
             }
         }
     }
+
     Ok(candidates)
 }

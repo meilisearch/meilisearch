@@ -1,9 +1,9 @@
 use std::borrow::Cow;
 use std::collections::hash_map::Entry;
 use std::hash::Hash;
+use std::io;
 
 use fxhash::FxHashMap;
-use grenad::MergeFunction;
 use heed::types::Bytes;
 use heed::{BytesEncode, Database, RoTxn};
 use roaring::RoaringBitmap;
@@ -12,7 +12,7 @@ use super::interner::Interned;
 use super::Word;
 use crate::heed_codec::{BytesDecodeOwned, StrBEU16Codec};
 use crate::proximity::ProximityPrecision;
-use crate::update::MergeCboRoaringBitmaps;
+use crate::update::merge_cbo_roaring_bitmaps_materialized;
 use crate::{
     CboRoaringBitmapCodec, CboRoaringBitmapLenCodec, Result, SearchContext, U8StrStrCodec,
 };
@@ -25,146 +25,214 @@ use crate::{
 #[derive(Default)]
 pub struct DatabaseCache<'ctx> {
     pub word_pair_proximity_docids:
-        FxHashMap<(u8, Interned<String>, Interned<String>), Option<Cow<'ctx, [u8]>>>,
+        FxHashMap<(u8, Interned<String>, Interned<String>), Option<BytesOrMaterialized<'ctx>>>,
     pub word_prefix_pair_proximity_docids:
         FxHashMap<(u8, Interned<String>, Interned<String>), Option<RoaringBitmap>>,
     pub prefix_word_pair_proximity_docids:
-        FxHashMap<(u8, Interned<String>, Interned<String>), Option<Cow<'ctx, [u8]>>>,
-    pub word_docids: FxHashMap<Interned<String>, Option<Cow<'ctx, [u8]>>>,
-    pub exact_word_docids: FxHashMap<Interned<String>, Option<Cow<'ctx, [u8]>>>,
-    pub word_prefix_docids: FxHashMap<Interned<String>, Option<Cow<'ctx, [u8]>>>,
-    pub exact_word_prefix_docids: FxHashMap<Interned<String>, Option<Cow<'ctx, [u8]>>>,
+        FxHashMap<(u8, Interned<String>, Interned<String>), Option<BytesOrMaterialized<'ctx>>>,
+    pub word_docids: FxHashMap<Interned<String>, Option<BytesOrMaterialized<'ctx>>>,
+    pub exact_word_docids: FxHashMap<Interned<String>, Option<BytesOrMaterialized<'ctx>>>,
+    pub word_prefix_docids: FxHashMap<Interned<String>, Option<BytesOrMaterialized<'ctx>>>,
+    pub exact_word_prefix_docids: FxHashMap<Interned<String>, Option<BytesOrMaterialized<'ctx>>>,
 
     pub words_fst: Option<fst::Set<Cow<'ctx, [u8]>>>,
-    pub word_position_docids: FxHashMap<(Interned<String>, u16), Option<Cow<'ctx, [u8]>>>,
-    pub word_prefix_position_docids: FxHashMap<(Interned<String>, u16), Option<Cow<'ctx, [u8]>>>,
+    pub word_position_docids: FxHashMap<(Interned<String>, u16), Option<BytesOrMaterialized<'ctx>>>,
+    pub word_prefix_position_docids:
+        FxHashMap<(Interned<String>, u16), Option<BytesOrMaterialized<'ctx>>>,
     pub word_positions: FxHashMap<Interned<String>, Vec<u16>>,
     pub word_prefix_positions: FxHashMap<Interned<String>, Vec<u16>>,
 
-    pub word_fid_docids: FxHashMap<(Interned<String>, u16), Option<Cow<'ctx, [u8]>>>,
-    pub word_prefix_fid_docids: FxHashMap<(Interned<String>, u16), Option<Cow<'ctx, [u8]>>>,
+    pub word_fid_docids: FxHashMap<(Interned<String>, u16), Option<BytesOrMaterialized<'ctx>>>,
+    pub word_prefix_fid_docids:
+        FxHashMap<(Interned<String>, u16), Option<BytesOrMaterialized<'ctx>>>,
     pub word_fids: FxHashMap<Interned<String>, Vec<u16>>,
     pub word_prefix_fids: FxHashMap<Interned<String>, Vec<u16>>,
 }
+
+pub enum BytesOrMaterialized<'a> {
+    Bytes(&'a [u8]),
+    Materialized(RoaringBitmap),
+}
+
+impl BytesOrMaterialized<'_> {
+    pub fn unwrap_ref_materialized(&self) -> &RoaringBitmap {
+        match self {
+            BytesOrMaterialized::Bytes(_) => {
+                panic!("unwraped BytesOrMaterialized::Bytes, expected Materialized")
+            }
+            BytesOrMaterialized::Materialized(bitmap) => bitmap,
+        }
+    }
+}
+
 impl<'ctx> DatabaseCache<'ctx> {
-    fn get_value<'v, K1, KC>(
+    fn get_value<'c, 'v, K1, KC>(
         txn: &'ctx RoTxn<'_>,
         cache_key: K1,
         db_key: &'v KC::EItem,
-        cache: &mut FxHashMap<K1, Option<Cow<'ctx, [u8]>>>,
+        cache: &'c mut FxHashMap<K1, Option<BytesOrMaterialized<'ctx>>>,
         universe: Option<&RoaringBitmap>,
         db: Database<KC, Bytes>,
-    ) -> Result<Option<RoaringBitmap>>
+    ) -> Result<Option<Cow<'c, RoaringBitmap>>>
     where
         K1: Copy + Eq + Hash,
         KC: BytesEncode<'v>,
     {
-        if let Entry::Vacant(entry) = cache.entry(cache_key) {
-            let bitmap_ptr = db.get(txn, db_key)?.map(Cow::Borrowed);
-            entry.insert(bitmap_ptr);
-        }
+        match (cache.entry(cache_key), universe) {
+            (Entry::Occupied(mut entry), None) => {
+                match entry.get_mut() {
+                    Some(BytesOrMaterialized::Bytes(bytes)) => {
+                        *entry.into_mut() = CboRoaringBitmapCodec::bytes_decode_owned(bytes)
+                            .map(BytesOrMaterialized::Materialized)
+                            .map(Some)
+                            .map_err(heed::Error::Decoding)?;
+                    }
+                    Some(BytesOrMaterialized::Materialized(_)) => (),
+                    None => return Ok(None),
+                }
 
-        let bitmap_bytes = match cache.get(&cache_key).unwrap() {
-            Some(Cow::Borrowed(bytes)) => bytes,
-            Some(Cow::Owned(bytes)) => bytes.as_slice(),
-            None => return Ok(None),
-        };
-
-        match (bitmap_bytes, universe) {
-            (bytes, Some(universe)) => {
-                CboRoaringBitmapCodec::intersection_with_serialized(bytes, universe)
-                    .map(Some)
-                    .map_err(Into::into)
+                // Due to lifetime restrictions we have to fetch the entry twice
+                // and do all these ugly code tricks. I can't wait for polonius...
+                match cache.get(&cache_key) {
+                    Some(None) => Ok(None),
+                    Some(Some(BytesOrMaterialized::Materialized(bitmap))) => {
+                        Ok(Some(Cow::Borrowed(bitmap)))
+                    }
+                    Some(Some(BytesOrMaterialized::Bytes(_))) | None => unreachable!(),
+                }
             }
-            (bytes, None) => CboRoaringBitmapCodec::bytes_decode_owned(bytes)
-                .map(Some)
-                .map_err(heed::Error::Decoding)
-                .map_err(Into::into),
+            (Entry::Occupied(entry), Some(universe)) => {
+                let Some(bom) = entry.into_mut() else {
+                    return Ok(None);
+                };
+                match bom {
+                    BytesOrMaterialized::Bytes(bytes) => {
+                        CboRoaringBitmapCodec::intersection_with_serialized(bytes, universe)
+                            .map(Cow::Owned)
+                            .map(Some)
+                            .map_err(Into::into)
+                    }
+                    BytesOrMaterialized::Materialized(bitmap) => {
+                        Ok(Some(Cow::Owned(&*bitmap & universe)))
+                    }
+                }
+            }
+            (Entry::Vacant(entry), _) => {
+                entry.insert_entry(db.get(txn, db_key)?.map(BytesOrMaterialized::Bytes));
+                Self::get_value(txn, cache_key, db_key, cache, universe, db)
+            }
         }
     }
 
-    fn get_value_length<'v, K1, KC>(
+    fn get_value_cardinality<'v, K1, KC>(
         txn: &'ctx RoTxn<'_>,
         cache_key: K1,
         db_key: &'v KC::EItem,
-        cache: &mut FxHashMap<K1, Option<Cow<'ctx, [u8]>>>,
+        cache: &mut FxHashMap<K1, Option<BytesOrMaterialized<'ctx>>>,
         db: Database<KC, Bytes>,
     ) -> Result<Option<u64>>
     where
         K1: Copy + Eq + Hash,
         KC: BytesEncode<'v>,
     {
-        if let Entry::Vacant(entry) = cache.entry(cache_key) {
-            let bitmap_ptr = db.get(txn, db_key)?.map(Cow::Borrowed);
-            entry.insert(bitmap_ptr);
+        match cache.entry(cache_key) {
+            Entry::Occupied(entry) => {
+                let Some(bom) = entry.get() else {
+                    return Ok(None);
+                };
+                match bom {
+                    BytesOrMaterialized::Bytes(bytes) => {
+                        CboRoaringBitmapLenCodec::bytes_decode_owned(bytes)
+                            .map(Some)
+                            .map_err(heed::Error::Decoding)
+                            .map_err(Into::into)
+                    }
+                    BytesOrMaterialized::Materialized(bitmap) => Ok(Some(bitmap.len())),
+                }
+            }
+            Entry::Vacant(entry) => {
+                entry.insert_entry(db.get(txn, db_key)?.map(BytesOrMaterialized::Bytes));
+                Self::get_value_cardinality(txn, cache_key, db_key, cache, db)
+            }
         }
-
-        let bitmap_bytes = match cache.get(&cache_key).unwrap() {
-            Some(Cow::Borrowed(bytes)) => bytes,
-            Some(Cow::Owned(bytes)) => bytes.as_slice(),
-            None => return Ok(None),
-        };
-
-        CboRoaringBitmapLenCodec::bytes_decode_owned(bitmap_bytes)
-            .map(Some)
-            .map_err(heed::Error::Decoding)
-            .map_err(Into::into)
     }
 
-    fn get_value_from_keys<'v, K1, KC, MF>(
+    fn get_value_from_keys<'c, 'v, K1, KC, MF>(
         txn: &'ctx RoTxn<'_>,
         cache_key: K1,
         db_keys: &'v [KC::EItem],
-        cache: &mut FxHashMap<K1, Option<Cow<'ctx, [u8]>>>,
+        cache: &'c mut FxHashMap<K1, Option<BytesOrMaterialized<'ctx>>>,
         db: Database<KC, Bytes>,
         universe: Option<&RoaringBitmap>,
         merger: MF,
-    ) -> Result<Option<RoaringBitmap>>
+    ) -> Result<Option<Cow<'c, RoaringBitmap>>>
     where
         K1: Copy + Eq + Hash,
         KC: BytesEncode<'v>,
         KC::EItem: Sized,
-        MF: MergeFunction,
-        crate::Error: From<MF::Error>,
+        MF: Fn(&[Cow<[u8]>]) -> io::Result<RoaringBitmap>,
     {
-        if let Entry::Vacant(entry) = cache.entry(cache_key) {
-            let bitmap_ptr: Option<Cow<'ctx, [u8]>> = match db_keys {
-                [] => None,
-                [key] => db.get(txn, key)?.map(Cow::Borrowed),
-                keys => {
-                    let bitmaps = keys
-                        .iter()
-                        .filter_map(|key| db.get(txn, key).transpose())
-                        .map(|v| v.map(Cow::Borrowed))
-                        .collect::<std::result::Result<Vec<Cow<'_, [u8]>>, _>>()?;
+        match (cache.entry(cache_key), universe) {
+            (Entry::Occupied(entry), None) => {
+                let bom = entry.into_mut();
+                match bom {
+                    Some(BytesOrMaterialized::Bytes(bytes)) => {
+                        *bom = CboRoaringBitmapCodec::bytes_decode_owned(bytes)
+                            .map(BytesOrMaterialized::Materialized)
+                            .map(Some)
+                            .map_err(heed::Error::Decoding)?;
+                    }
+                    Some(BytesOrMaterialized::Materialized(_)) => (),
+                    None => return Ok(None),
+                }
 
-                    if bitmaps.is_empty() {
-                        None
-                    } else {
-                        Some(merger.merge(&[], &bitmaps[..])?)
+                // Due to lifetime restrictions we have to fetch the entry twice
+                // and do all these ugly code tricks. I can't wait for polonius...
+                match cache.get(&cache_key) {
+                    Some(None) => Ok(None),
+                    Some(Some(BytesOrMaterialized::Materialized(bitmap))) => {
+                        Ok(Some(Cow::Borrowed(bitmap)))
+                    }
+                    Some(Some(BytesOrMaterialized::Bytes(_))) | None => unreachable!(),
+                }
+            }
+            (Entry::Occupied(entry), Some(universe)) => {
+                let Some(bom) = entry.into_mut() else {
+                    return Ok(None);
+                };
+                match bom {
+                    BytesOrMaterialized::Bytes(bytes) => {
+                        CboRoaringBitmapCodec::intersection_with_serialized(bytes, universe)
+                            .map(Cow::Owned)
+                            .map(Some)
+                            .map_err(Into::into)
+                    }
+                    BytesOrMaterialized::Materialized(bitmap) => {
+                        Ok(Some(Cow::Owned(&*bitmap & universe)))
                     }
                 }
-            };
-
-            entry.insert(bitmap_ptr);
-        }
-
-        let bitmap_bytes = match cache.get(&cache_key).unwrap() {
-            Some(Cow::Borrowed(bytes)) => bytes,
-            Some(Cow::Owned(bytes)) => bytes.as_slice(),
-            None => return Ok(None),
-        };
-
-        match (bitmap_bytes, universe) {
-            (bytes, Some(universe)) => {
-                CboRoaringBitmapCodec::intersection_with_serialized(bytes, universe)
-                    .map(Some)
-                    .map_err(Into::into)
             }
-            (bytes, None) => CboRoaringBitmapCodec::bytes_decode_owned(bytes)
-                .map(Some)
-                .map_err(heed::Error::Decoding)
-                .map_err(Into::into),
+            (Entry::Vacant(entry), _) => {
+                let bom: Option<BytesOrMaterialized<'ctx>> = match db_keys {
+                    [] => None,
+                    [key] => db.get(txn, key)?.map(BytesOrMaterialized::Bytes),
+                    keys => {
+                        let bitmaps = keys
+                            .iter()
+                            .filter_map(|key| db.get(txn, key).transpose())
+                            .map(|v| v.map(Cow::Borrowed))
+                            .collect::<std::result::Result<Vec<Cow<'_, [u8]>>, _>>()?;
+
+                        if bitmaps.is_empty() {
+                            None
+                        } else {
+                            Some(merger(&bitmaps[..]).map(BytesOrMaterialized::Materialized)?)
+                        }
+                    }
+                };
+                entry.insert_entry(bom);
+                Self::get_value_from_keys(txn, cache_key, db_keys, cache, db, universe, merger)
+            }
         }
     }
 }
@@ -180,23 +248,23 @@ impl<'ctx> SearchContext<'ctx> {
         }
     }
 
-    pub fn word_docids(
-        &mut self,
+    pub fn word_docids<'c>(
+        &'c mut self,
         universe: Option<&RoaringBitmap>,
         word: Word,
-    ) -> Result<Option<RoaringBitmap>> {
+    ) -> Result<Option<Cow<'c, RoaringBitmap>>> {
         match word {
             Word::Original(word) => {
-                let exact = self.get_db_exact_word_docids(universe, word)?;
+                let exact = self.get_db_exact_word_docids(universe, word)?.map(Cow::into_owned);
                 let tolerant = self.get_db_word_docids(universe, word)?;
                 Ok(match (exact, tolerant) {
                     (None, None) => None,
                     (None, Some(tolerant)) => Some(tolerant),
-                    (Some(exact), None) => Some(exact),
+                    (Some(exact), None) => Some(Cow::Owned(exact)),
                     (Some(exact), Some(tolerant)) => {
                         let mut both = exact;
-                        both |= tolerant;
-                        Some(both)
+                        both |= &*tolerant;
+                        Some(Cow::Owned(both))
                     }
                 })
             }
@@ -205,11 +273,11 @@ impl<'ctx> SearchContext<'ctx> {
     }
 
     /// Retrieve or insert the given value in the `word_docids` database.
-    fn get_db_word_docids(
-        &mut self,
+    fn get_db_word_docids<'c>(
+        &'c mut self,
         universe: Option<&RoaringBitmap>,
         word: Interned<String>,
-    ) -> Result<Option<RoaringBitmap>> {
+    ) -> Result<Option<Cow<'c, RoaringBitmap>>> {
         match &self.restricted_fids {
             Some(restricted_fids) => {
                 let interned = self.word_interner.get(word).as_str();
@@ -223,7 +291,7 @@ impl<'ctx> SearchContext<'ctx> {
                     &mut self.db_cache.word_docids,
                     self.index.word_fid_docids.remap_data_type::<Bytes>(),
                     universe,
-                    MergeCboRoaringBitmaps,
+                    merge_cbo_roaring_bitmaps_materialized,
                 )
             }
             None => DatabaseCache::get_value(
@@ -237,11 +305,11 @@ impl<'ctx> SearchContext<'ctx> {
         }
     }
 
-    fn get_db_exact_word_docids(
-        &mut self,
+    fn get_db_exact_word_docids<'c>(
+        &'c mut self,
         universe: Option<&RoaringBitmap>,
         word: Interned<String>,
-    ) -> Result<Option<RoaringBitmap>> {
+    ) -> Result<Option<Cow<'c, RoaringBitmap>>> {
         match &self.restricted_fids {
             Some(restricted_fids) => {
                 let interned = self.word_interner.get(word).as_str();
@@ -255,7 +323,7 @@ impl<'ctx> SearchContext<'ctx> {
                     &mut self.db_cache.exact_word_docids,
                     self.index.word_fid_docids.remap_data_type::<Bytes>(),
                     universe,
-                    MergeCboRoaringBitmaps,
+                    merge_cbo_roaring_bitmaps_materialized,
                 )
             }
             None => DatabaseCache::get_value(
@@ -269,23 +337,24 @@ impl<'ctx> SearchContext<'ctx> {
         }
     }
 
-    pub fn word_prefix_docids(
-        &mut self,
+    pub fn word_prefix_docids<'c>(
+        &'c mut self,
         universe: Option<&RoaringBitmap>,
         prefix: Word,
-    ) -> Result<Option<RoaringBitmap>> {
+    ) -> Result<Option<Cow<'c, RoaringBitmap>>> {
         match prefix {
             Word::Original(prefix) => {
-                let exact = self.get_db_exact_word_prefix_docids(universe, prefix)?;
+                let exact =
+                    self.get_db_exact_word_prefix_docids(universe, prefix)?.map(Cow::into_owned);
                 let tolerant = self.get_db_word_prefix_docids(universe, prefix)?;
                 Ok(match (exact, tolerant) {
                     (None, None) => None,
                     (None, Some(tolerant)) => Some(tolerant),
-                    (Some(exact), None) => Some(exact),
+                    (Some(exact), None) => Some(Cow::Owned(exact)),
                     (Some(exact), Some(tolerant)) => {
                         let mut both = exact;
-                        both |= tolerant;
-                        Some(both)
+                        both |= &*tolerant;
+                        Some(Cow::Owned(both))
                     }
                 })
             }
@@ -294,11 +363,11 @@ impl<'ctx> SearchContext<'ctx> {
     }
 
     /// Retrieve or insert the given value in the `word_prefix_docids` database.
-    fn get_db_word_prefix_docids(
-        &mut self,
+    fn get_db_word_prefix_docids<'c>(
+        &'c mut self,
         universe: Option<&RoaringBitmap>,
         prefix: Interned<String>,
-    ) -> Result<Option<RoaringBitmap>> {
+    ) -> Result<Option<Cow<'c, RoaringBitmap>>> {
         match &self.restricted_fids {
             Some(restricted_fids) => {
                 let interned = self.word_interner.get(prefix).as_str();
@@ -312,7 +381,7 @@ impl<'ctx> SearchContext<'ctx> {
                     &mut self.db_cache.word_prefix_docids,
                     self.index.word_prefix_fid_docids.remap_data_type::<Bytes>(),
                     universe,
-                    MergeCboRoaringBitmaps,
+                    merge_cbo_roaring_bitmaps_materialized,
                 )
             }
             None => DatabaseCache::get_value(
@@ -326,11 +395,11 @@ impl<'ctx> SearchContext<'ctx> {
         }
     }
 
-    fn get_db_exact_word_prefix_docids(
-        &mut self,
+    fn get_db_exact_word_prefix_docids<'c>(
+        &'c mut self,
         universe: Option<&RoaringBitmap>,
         prefix: Interned<String>,
-    ) -> Result<Option<RoaringBitmap>> {
+    ) -> Result<Option<Cow<'c, RoaringBitmap>>> {
         match &self.restricted_fids {
             Some(restricted_fids) => {
                 let interned = self.word_interner.get(prefix).as_str();
@@ -344,7 +413,7 @@ impl<'ctx> SearchContext<'ctx> {
                     &mut self.db_cache.exact_word_prefix_docids,
                     self.index.word_prefix_fid_docids.remap_data_type::<Bytes>(),
                     universe,
-                    MergeCboRoaringBitmaps,
+                    merge_cbo_roaring_bitmaps_materialized,
                 )
             }
             None => DatabaseCache::get_value(
@@ -358,13 +427,13 @@ impl<'ctx> SearchContext<'ctx> {
         }
     }
 
-    pub fn get_db_word_pair_proximity_docids(
-        &mut self,
+    pub fn get_db_word_pair_proximity_docids<'c>(
+        &'c mut self,
         universe: Option<&RoaringBitmap>,
         word1: Interned<String>,
         word2: Interned<String>,
         proximity: u8,
-    ) -> Result<Option<RoaringBitmap>> {
+    ) -> Result<Option<Cow<'c, RoaringBitmap>>> {
         match self.index.proximity_precision(self.txn)?.unwrap_or_default() {
             ProximityPrecision::ByAttribute => {
                 // Force proximity to 0 because:
@@ -372,41 +441,51 @@ impl<'ctx> SearchContext<'ctx> {
                 // 1. words in same attribute: in that the DB contains (0, word1, word2)
                 // 2. words in different attributes: no DB entry for these two words.
                 let proximity = 0;
-                let docids = if let Some(docids) =
+                if let Some(docids) =
                     self.db_cache.word_pair_proximity_docids.get(&(proximity, word1, word2))
                 {
-                    docids
+                    let docids = docids
                         .as_ref()
-                        .map(|d| CboRoaringBitmapCodec::bytes_decode_owned(d))
+                        .map(|d| match d {
+                            BytesOrMaterialized::Bytes(bytes) => {
+                                CboRoaringBitmapCodec::bytes_decode_owned(bytes).map(Cow::Owned)
+                            }
+                            BytesOrMaterialized::Materialized(bitmap) => Ok(Cow::Borrowed(bitmap)),
+                        })
                         .transpose()
-                        .map_err(heed::Error::Decoding)?
-                } else {
-                    // Compute the distance at the attribute level and store it in the cache.
-                    let fids = self.index.searchable_fields_ids(self.txn, self.fields_ids_map)?;
-                    let mut docids = RoaringBitmap::new();
-                    for fid in fids {
-                        // for each field, intersect left word bitmap and right word bitmap,
-                        // then merge the result in a global bitmap before storing it in the cache.
-                        let word1_docids = self.get_db_word_fid_docids(universe, word1, fid)?;
-                        let word2_docids = self.get_db_word_fid_docids(universe, word2, fid)?;
-                        if let (Some(word1_docids), Some(word2_docids)) =
-                            (word1_docids, word2_docids)
-                        {
-                            docids |= word1_docids & word2_docids;
-                        }
-                    }
-                    let encoded = CboRoaringBitmapCodec::bytes_encode(&docids)
-                        .map(Cow::into_owned)
-                        .map(Cow::Owned)
-                        .map(Some)
                         .map_err(heed::Error::Decoding)?;
-                    self.db_cache
-                        .word_pair_proximity_docids
-                        .insert((proximity, word1, word2), encoded);
-                    Some(docids)
-                };
 
-                Ok(docids)
+                    // Thanks to the lifetime invariance from the Cow enum, to keep the code simple
+                    // enough, we decided to introduce this ugly allocation to please borrow checker god.
+                    return Ok(docids.map(|cow| Cow::Owned(cow.into_owned())));
+                }
+
+                // Compute the distance at the attribute level and store it in the cache.
+                let fids = self.index.searchable_fields_ids(self.txn, self.fields_ids_map)?;
+                let mut docids = RoaringBitmap::new();
+                for fid in fids {
+                    // for each field, intersect left word bitmap and right word bitmap,
+                    // then merge the result in a global bitmap before storing it in the cache.
+                    let word1_docids =
+                        self.get_db_word_fid_docids(universe, word1, fid)?.map(Cow::into_owned);
+                    let word2_docids =
+                        self.get_db_word_fid_docids(universe, word2, fid)?.map(Cow::into_owned);
+                    if let (Some(word1_docids), Some(word2_docids)) = (word1_docids, word2_docids) {
+                        docids |= &word1_docids & &word2_docids;
+                    }
+                }
+
+                let value = self
+                    .db_cache
+                    .word_pair_proximity_docids
+                    .entry((proximity, word1, word2))
+                    .insert_entry(Some(BytesOrMaterialized::Materialized(docids)))
+                    .into_mut();
+
+                match value.as_ref().unwrap() {
+                    BytesOrMaterialized::Bytes(_) => unreachable!(),
+                    BytesOrMaterialized::Materialized(bitmap) => Ok(Some(Cow::Borrowed(bitmap))),
+                }
             }
             ProximityPrecision::ByWord => DatabaseCache::get_value(
                 self.txn,
@@ -434,7 +513,7 @@ impl<'ctx> SearchContext<'ctx> {
             ProximityPrecision::ByAttribute => Ok(self
                 .get_db_word_pair_proximity_docids(universe, word1, word2, proximity)?
                 .map(|d| d.len())),
-            ProximityPrecision::ByWord => DatabaseCache::get_value_length::<_, _>(
+            ProximityPrecision::ByWord => DatabaseCache::get_value_cardinality::<_, _>(
                 self.txn,
                 (proximity, word1, word2),
                 &(
@@ -477,13 +556,14 @@ impl<'ctx> SearchContext<'ctx> {
                     // for each field, intersect left word bitmap and right word bitmap,
                     // then merge the result in a global bitmap before storing it in the cache.
                     for fid in fids {
-                        let word1_docids = self.get_db_word_fid_docids(universe, word1, fid)?;
+                        let word1_docids =
+                            self.get_db_word_fid_docids(universe, word1, fid)?.map(Cow::into_owned);
                         let prefix2_docids =
                             self.get_db_word_prefix_fid_docids(universe, prefix2, fid)?;
                         if let (Some(word1_docids), Some(prefix2_docids)) =
                             (word1_docids, prefix2_docids)
                         {
-                            prefix_docids |= word1_docids & prefix2_docids;
+                            prefix_docids |= &word1_docids & &*prefix2_docids;
                         }
                     }
                     prefix_docids
@@ -519,23 +599,23 @@ impl<'ctx> SearchContext<'ctx> {
         Ok(docids)
     }
 
-    pub fn get_db_prefix_word_pair_proximity_docids(
-        &mut self,
+    pub fn get_db_prefix_word_pair_proximity_docids<'c>(
+        &'c mut self,
         universe: Option<&RoaringBitmap>,
         left_prefix: Interned<String>,
         right: Interned<String>,
         proximity: u8,
-    ) -> Result<Option<RoaringBitmap>> {
+    ) -> Result<Option<Cow<'c, RoaringBitmap>>> {
         // only accept exact matches on reverted positions
         self.get_db_word_pair_proximity_docids(universe, left_prefix, right, proximity)
     }
 
-    pub fn get_db_word_fid_docids(
-        &mut self,
+    pub fn get_db_word_fid_docids<'c>(
+        &'c mut self,
         universe: Option<&RoaringBitmap>,
         word: Interned<String>,
         fid: u16,
-    ) -> Result<Option<RoaringBitmap>> {
+    ) -> Result<Option<Cow<'c, RoaringBitmap>>> {
         // if the requested fid isn't in the restricted list, return None.
         if self.restricted_fids.as_ref().is_some_and(|fids| !fids.contains(&fid)) {
             return Ok(None);
@@ -551,12 +631,12 @@ impl<'ctx> SearchContext<'ctx> {
         )
     }
 
-    pub fn get_db_word_prefix_fid_docids(
-        &mut self,
+    pub fn get_db_word_prefix_fid_docids<'c>(
+        &'c mut self,
         universe: Option<&RoaringBitmap>,
         word_prefix: Interned<String>,
         fid: u16,
-    ) -> Result<Option<RoaringBitmap>> {
+    ) -> Result<Option<Cow<'c, RoaringBitmap>>> {
         // if the requested fid isn't in the restricted list, return None.
         if self.restricted_fids.as_ref().is_some_and(|fids| !fids.contains(&fid)) {
             return Ok(None);
@@ -588,7 +668,9 @@ impl<'ctx> SearchContext<'ctx> {
                 for result in remap_key_type {
                     let ((_, fid), value) = result?;
                     // filling other caches to avoid searching for them again
-                    self.db_cache.word_fid_docids.insert((word, fid), Some(Cow::Borrowed(value)));
+                    self.db_cache
+                        .word_fid_docids
+                        .insert((word, fid), Some(BytesOrMaterialized::Bytes(value)));
                     fids.push(fid);
                 }
                 entry.insert(fids.clone());
@@ -616,7 +698,7 @@ impl<'ctx> SearchContext<'ctx> {
                     // filling other caches to avoid searching for them again
                     self.db_cache
                         .word_prefix_fid_docids
-                        .insert((word_prefix, fid), Some(Cow::Borrowed(value)));
+                        .insert((word_prefix, fid), Some(BytesOrMaterialized::Bytes(value)));
                     fids.push(fid);
                 }
                 entry.insert(fids.clone());
@@ -626,12 +708,12 @@ impl<'ctx> SearchContext<'ctx> {
         Ok(fids)
     }
 
-    pub fn get_db_word_position_docids(
-        &mut self,
+    pub fn get_db_word_position_docids<'c>(
+        &'c mut self,
         universe: Option<&RoaringBitmap>,
         word: Interned<String>,
         position: u16,
-    ) -> Result<Option<RoaringBitmap>> {
+    ) -> Result<Option<Cow<'c, RoaringBitmap>>> {
         DatabaseCache::get_value(
             self.txn,
             (word, position),
@@ -642,12 +724,12 @@ impl<'ctx> SearchContext<'ctx> {
         )
     }
 
-    pub fn get_db_word_prefix_position_docids(
-        &mut self,
+    pub fn get_db_word_prefix_position_docids<'c>(
+        &'c mut self,
         universe: Option<&RoaringBitmap>,
         word_prefix: Interned<String>,
         position: u16,
-    ) -> Result<Option<RoaringBitmap>> {
+    ) -> Result<Option<Cow<'c, RoaringBitmap>>> {
         DatabaseCache::get_value(
             self.txn,
             (word_prefix, position),
@@ -676,7 +758,7 @@ impl<'ctx> SearchContext<'ctx> {
                     // filling other caches to avoid searching for them again
                     self.db_cache
                         .word_position_docids
-                        .insert((word, position), Some(Cow::Borrowed(value)));
+                        .insert((word, position), Some(BytesOrMaterialized::Bytes(value)));
                     positions.push(position);
                 }
                 entry.insert(positions.clone());
@@ -707,7 +789,7 @@ impl<'ctx> SearchContext<'ctx> {
                     // filling other caches to avoid searching for them again
                     self.db_cache
                         .word_prefix_position_docids
-                        .insert((word_prefix, position), Some(Cow::Borrowed(value)));
+                        .insert((word_prefix, position), Some(BytesOrMaterialized::Bytes(value)));
                     positions.push(position);
                 }
                 entry.insert(positions.clone());
