@@ -6,6 +6,7 @@
 use meilisearch_types::heed::Env;
 use meilisearch_types::index_uid::AnyIndex;
 use meilisearch_types::milli;
+use meilisearch_types::milli::fetch_from_env_or;
 use meilisearch_types::milli::progress::Progress;
 use meilisearch_types::tasks::{Status, Task};
 
@@ -17,8 +18,6 @@ impl IndexScheduler {
         web_identity_token_file: &std::path::Path,
         ip_policy: http_client::policy::IpPolicy,
     ) -> anyhow::Result<StsCredentials> {
-        use std::env::VarError;
-
         let token = tokio::fs::read_to_string(web_identity_token_file)
             .await
             .map_err(|e| anyhow::anyhow!("Failed to read web identity token file: {e}"))?;
