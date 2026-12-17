@@ -9,7 +9,7 @@ use crate::error::FaultSource;
 use crate::progress::EmbedderStats;
 use crate::vector::error::{EmbedError, EmbedErrorKind, NewEmbedderError, NewEmbedderErrorKind};
 use crate::vector::{DistributionShift, Embedding, REQUEST_PARALLELISM};
-use crate::ThreadPoolNoAbort;
+use crate::{fetch_from_env_or, ThreadPoolNoAbort};
 
 #[derive(Debug)]
 pub struct Embedder {
@@ -214,5 +214,5 @@ impl Embedder {
 
 fn get_ollama_path() -> String {
     // Important: Hostname not enough, has to be entire path to embeddings endpoint
-    std::env::var("MEILI_OLLAMA_URL").unwrap_or("http://localhost:11434/api/embeddings".to_string())
+    fetch_from_env_or("MEILI_OLLAMA_URL", "http://localhost:11434/api/embeddings".to_string())
 }

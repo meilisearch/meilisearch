@@ -14,32 +14,16 @@ const HANNOY_M: usize = 16;
 const HANNOY_M0: usize = 32;
 
 mod hnsw_params {
-    use std::env::{self, VarError};
-    use std::str::FromStr;
     use std::sync::LazyLock;
 
+    use crate::fetch_from_env_or;
+
     pub static LINEAR_BELOW: LazyLock<usize> =
-        LazyLock::new(|| env_var_or("MEILI_EXPERIMENTAL_HNSW_LINEAR_BELOW", 300_000));
+        LazyLock::new(|| fetch_from_env_or("MEILI_EXPERIMENTAL_HNSW_LINEAR_BELOW", 300_000));
 
     pub static LINEAR_BELOW_RATIO: LazyLock<f32> = LazyLock::new(|| {
-        env_var_or("MEILI_EXPERIMENTAL_HNSW_LINEAR_BELOW_RATIO", 0.1 /* 10% */)
+        fetch_from_env_or("MEILI_EXPERIMENTAL_HNSW_LINEAR_BELOW_RATIO", 0.1 /* 10% */)
     });
-
-    /// Retrieve the content of an env variable or use a default value if not present.
-    fn env_var_or<T>(var: &str, default: T) -> T
-    where
-        <T as FromStr>::Err: std::fmt::Display,
-        T: FromStr,
-    {
-        match env::var(var) {
-            Ok(value) => match value.parse() {
-                Ok(value) => value,
-                Err(error) => panic!("invalid content in `{var}`: {error}"),
-            },
-            Err(VarError::NotPresent) => default,
-            Err(error) => panic!("invalid UTF8 content in `{var}`: {error}"),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
