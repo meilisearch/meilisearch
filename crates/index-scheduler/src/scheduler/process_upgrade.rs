@@ -51,7 +51,7 @@ impl IndexScheduler {
             .index_context(name)?;
             if regen_stats {
                 let stats = crate::index_mapper::IndexStats::new(&index, &index_wtxn)
-                    .map_err(|e| Error::from_milli(e, Some(uid.to_string())))?;
+                    .index_context(name)?;
                 index_wtxn.commit().index_context(name)?;
 
                 // Release wtxn as soon as possible because it stops us from registering tasks

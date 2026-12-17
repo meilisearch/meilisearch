@@ -9,7 +9,7 @@ use meilisearch_types::milli;
 use meilisearch_types::milli::progress::Progress;
 use meilisearch_types::tasks::{Status, Task};
 
-use crate::error::{HeedContext, HeedResultExt, IoErrorExt, IoResultExt};
+use crate::error::{HeedContext, HeedResultExt, IoErrorExt, IoResultExt, MilliErrorExt};
 use crate::{Error, IndexScheduler, Result};
 
 impl IndexScheduler {
@@ -309,11 +309,8 @@ fn stream_tarball_into_pipe(
         ));
 
         let uuid = index_scheduler.index_mapper.index_uuid(&rtxn, name)?.ok_or_else(|| {
-            Error::from_milli(
-                milli::InternalError::DatabaseMissingEntry { db_name: "index_mapping", key: None }
-                    .into(),
-                Some(name.uid().to_string()),
-            )
+            milli::InternalError::DatabaseMissingEntry { db_name: "index_mapping", key: None }
+                .index_context(name)
         })?;
 
         let path = indexes_dir.join(uuid.to_string()).join("data.mdb");

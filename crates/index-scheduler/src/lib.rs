@@ -100,7 +100,9 @@ use uuid::Uuid;
 use versioning::Versioning;
 
 use crate::dynamic_search_rules::DynamicSearchRules;
-use crate::error::{ErrorWithSchedulerHeedContext, HeedResultExt, IoResultExt};
+use crate::error::{
+    ErrorWithSchedulerHeedContext, HeedResultExt, IoResultExt, MilliErrorExt as _, MilliResultExt,
+};
 use crate::index_mapper::IndexMapper;
 use crate::processing::ProcessingTasks;
 pub use crate::scheduler::ModifiedTasks;
@@ -1188,8 +1190,8 @@ impl IndexScheduler {
         let index = self.index_mapper.index(&mapper_wtxn, name)?;
         let index_rtxn = index.read_txn().index_context(name)?;
 
-        let stats = crate::index_mapper::IndexStats::new(&index, &index_rtxn)
-            .map_err(|e| Error::from_milli(e, Some(name.uid().to_string())))?;
+        let stats =
+            crate::index_mapper::IndexStats::new(&index, &index_rtxn).index_context(name)?;
 
         self.index_mapper.store_stats_of(&mut mapper_wtxn, name, &stats)?;
         mapper_wtxn.commit().scheduler_context()?;

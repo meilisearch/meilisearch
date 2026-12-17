@@ -8,7 +8,9 @@ use meilisearch_types::milli::progress::{Progress, VariableNameStep};
 use meilisearch_types::tasks::{Status, Task};
 use meilisearch_types::{compression, VERSION_FILE_NAME};
 
-use crate::error::{ErrorWithSchedulerHeedContext, HeedResultExt, IoResultExt};
+use crate::error::{
+    ErrorWithSchedulerHeedContext, HeedResultExt, IoResultExt, MilliErrorExt as _, MilliResultExt,
+};
 use crate::heed::EnvOpenOptions;
 use crate::processing::{AtomicUpdateFileStep, SnapshotCreationProgress};
 use crate::queue::TaskQueue;
@@ -221,14 +223,11 @@ impl IndexScheduler {
             let index = self.index_mapper.index(&rtxn, name)?;
 
             let uuid = self.index_mapper.index_uuid(&rtxn, name)?.ok_or_else(|| {
-                Error::from_milli(
-                    meilisearch_types::milli::InternalError::DatabaseMissingEntry {
-                        db_name: "index_mapping",
-                        key: None,
-                    }
-                    .into(),
-                    Some(name.uid().to_string()),
-                )
+                meilisearch_types::milli::InternalError::DatabaseMissingEntry {
+                    db_name: "index_mapping",
+                    key: None,
+                }
+                .index_context(name)
             })?;
 
             let dst = temp_snapshot_dir.path().join("indexes").join(uuid.to_string());
@@ -236,7 +235,7 @@ impl IndexScheduler {
                 .path_context(&dst, "creating index directory during snapshot creation")?;
             index
                 .copy_to_path(dst.join("data.mdb"), CompactionOption::Enabled)
-                .map_err(|e| Error::from_milli(e, Some(name.uid().to_string())))?;
+                .index_context(name)?;
         }
 
         drop(rtxn);

@@ -6,10 +6,11 @@
 use meilisearch_types::dynamic_search_rules::{
     DynamicSearchRule, DynamicSearchRuleTarget, RuleUid, Targets,
 };
+use meilisearch_types::index_uid::DsrIndex;
 use meilisearch_types::tasks::KindWithContent;
 
-use crate::error::HeedResultExt;
-use crate::{Error, Result};
+use crate::error::{HeedResultExt, MilliResultExt};
+use crate::Result;
 
 use super::DynamicSearchRules;
 
@@ -148,13 +149,11 @@ impl<'a> DynamicSearchRules<'a> {
         }
 
         let milli = self.milli_dsrs()?;
-        let from_milli = |err| Error::from_milli(err, None);
-
         let in_db = |rule_id: &str| -> Result<bool> {
             let Some(dsrs) = milli.as_ref() else {
                 return Ok(false);
             };
-            dsrs.exists(rule_id).map_err(from_milli)
+            dsrs.exists(rule_id).index_context(DsrIndex)
         };
 
         for task_id in tasks {

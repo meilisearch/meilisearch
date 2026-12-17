@@ -269,7 +269,7 @@ impl<'e> IndexMapper<'e> {
                         self.index_base_map_size,
                         CreateOrOpen::Create { shards },
                     )
-                    .map_err(|e| Error::from_milli(e, Some(uuid.to_string())))?;
+                    .index_context(name)?;
                 let index_rtxn = index.read_txn().index_context(name)?;
                 let stats = crate::index_mapper::IndexStats::new(&index, &index_rtxn)
                     .index_context(name)?;
@@ -427,20 +427,20 @@ impl<'e> IndexMapper<'e> {
 
     /// Return an index, may open it if it wasn't already opened.
     pub fn index<'a>(&self, rtxn: &RoTxn, name: impl IndexUid<'a>) -> Result<Index> {
-        let name = name.uid();
+        let index_uid = name.uid();
         if let Some((current_name, current_index)) =
             self.currently_updating_index.read().unwrap().as_ref()
         {
-            if current_name == name {
+            if current_name == index_uid {
                 return Ok(current_index.clone());
             }
         }
 
         let uuid = self
             .index_mapping
-            .get(rtxn, name)
+            .get(rtxn, index_uid)
             .scheduler_context()?
-            .ok_or_else(|| Error::IndexNotFound(name.to_string()))?;
+            .ok_or_else(|| Error::IndexNotFound(index_uid.to_string()))?;
 
         let mut tries = 0;
         // attempts to open the index in a loop.
@@ -459,7 +459,7 @@ impl<'e> IndexMapper<'e> {
         let index = loop {
             tries += 1;
             if tries > 100 {
-                panic!("Too many spurious wake ups while trying to open the index {name}");
+                panic!("Too many spurious wake ups while trying to open the index {index_uid}");
             }
 
             // we get the index here to drop the lock before entering the match
@@ -478,10 +478,10 @@ impl<'e> IndexMapper<'e> {
                     // take the lock to reopen the environment.
                     reopen
                         .reopen(&mut self.index_map.write().unwrap(), &index_path)
-                        .map_err(|e| Error::from_milli(e, Some(uuid.to_string())))?;
+                        .index_context(name)?;
                     continue;
                 }
-                BeingDeleted => return Err(Error::IndexNotFound(name.to_string())),
+                BeingDeleted => return Err(Error::IndexNotFound(index_uid.to_string())),
                 // since we're lazy, it's possible that the index has not been opened yet.
                 Missing => {
                     let mut index_map = self.index_map.write().unwrap();
@@ -502,14 +502,14 @@ impl<'e> IndexMapper<'e> {
                                     self.index_base_map_size,
                                     CreateOrOpen::Open,
                                 )
-                                .map_err(|e| Error::from_milli(e, Some(uuid.to_string())))?;
+                                .index_context(name)?;
                         }
                         Available(index) => break index,
                         Closing(_) => {
                             // the reopening will be handled in the next loop operation
                             continue;
                         }
-                        BeingDeleted => return Err(Error::IndexNotFound(name.to_string())),
+                        BeingDeleted => return Err(Error::IndexNotFound(index_uid.to_string())),
                     }
                 }
             }
@@ -541,15 +541,15 @@ impl<'e> IndexMapper<'e> {
         name: impl IndexUid<'a>,
         to: (u32, u32, u32),
     ) -> Result<RollbackOutcome> {
-        let name = name.uid();
+        let name_str = name.uid();
         // remove any currently updating index to make sure that we aren't keeping a reference to the index somewhere
         drop(self.currently_updating_index.write().unwrap().take());
 
         let uuid = self
             .index_mapping
-            .get(rtxn, name)
+            .get(rtxn, name_str)
             .scheduler_context()?
-            .ok_or_else(|| Error::IndexNotFound(name.to_string()))?;
+            .ok_or_else(|| Error::IndexNotFound(name_str.to_string()))?;
 
         // take the lock to make sure noone is messing with the indexes while we rollback
         // this will block any search or other operation, but we are rollbacking so this is probably acceptable.
@@ -573,13 +573,13 @@ impl<'e> IndexMapper<'e> {
                     }
                     break;
                 }
-                BeingDeleted => return Err(Error::IndexNotFound(name.to_string())),
+                BeingDeleted => return Err(Error::IndexNotFound(name_str.to_string())),
             };
         }
 
         let index_path = self.index_path_from_uuid(uuid);
         Index::rollback(milli::heed::EnvOpenOptions::new().read_txn_without_tls(), index_path, to)
-            .map_err(|err| crate::Error::from_milli(err, Some(name.to_string())))
+            .index_context(name)
     }
 
     /// Attempts `f` for each index that exists in the index mapper.
@@ -672,8 +672,7 @@ impl<'e> IndexMapper<'e> {
             None => {
                 let index = self.index(rtxn, index_uid)?;
                 let index_rtxn = index.read_txn().scheduler_context()?;
-                IndexStats::new(&index, &index_rtxn)
-                    .map_err(|e| Error::from_milli(e, Some(uuid.to_string())))
+                IndexStats::new(&index, &index_rtxn).index_context(index_uid)
             }
         }
     }

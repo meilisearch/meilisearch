@@ -307,9 +307,7 @@ impl IndexScheduler {
                             self.ip_policy(),
                             current_batch.embedder_stats.clone(),
                         )
-                        .map_err(|e| {
-                            Error::from_milli(e, Some(final_index_uid.uid().to_string()))
-                        })?;
+                        .index_context(final_index_uid)?;
                 }
 
                 index_wtxn.commit().index_context(index_uid)?;
@@ -331,10 +329,8 @@ impl IndexScheduler {
                 let res = || -> Result<()> {
                     let mut wtxn = self.env.write_txn().scheduler_context()?;
                     let index_rtxn = index.read_txn().index_context(index_uid)?;
-                    let stats =
-                        crate::index_mapper::IndexStats::new(&index, &index_rtxn).map_err(|e| {
-                            Error::from_milli(e, Some(final_index_uid.uid().to_string()))
-                        })?;
+                    let stats = crate::index_mapper::IndexStats::new(&index, &index_rtxn)
+                        .index_context(final_index_uid)?;
                     self.index_mapper.store_stats_of(&mut wtxn, final_index_uid, &stats)?;
                     wtxn.commit().scheduler_context()?;
                     Ok(())
@@ -663,7 +659,7 @@ impl IndexScheduler {
                     progress.update_progress(FinalizingIndexStep::ComputingStats);
                     let index_rtxn = index.read_txn().index_context(index_uid)?;
                     let stats = crate::index_mapper::IndexStats::new(&index, &index_rtxn)
-                        .map_err(|e| Error::from_milli(e, Some(index_uid.uid().to_string())))?;
+                        .index_context(index_uid)?;
                     let mut wtxn = self.env.write_txn().scheduler_context()?;
                     self.index_mapper.store_stats_of(&mut wtxn, index_uid, &stats)?;
                     post_commit_dabases_sizes =
@@ -1396,9 +1392,7 @@ impl IndexScheduler {
         let number_of_documents = || -> Result<u64> {
             let index = self.index_mapper.index(&wtxn, index_uid)?;
             let index_rtxn = index.read_txn().index_context(index_uid)?;
-            index
-                .number_of_documents(&index_rtxn)
-                .map_err(|e| Error::from_milli(e, Some(index_uid.uid().to_string())))
+            index.number_of_documents(&index_rtxn).index_context(index_uid)
         }()
         .unwrap_or_default();
 

@@ -28,7 +28,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::MustStopProcessing;
-use crate::error::{HeedResultExt, IoErrorExt};
+use crate::error::{HeedResultExt, IoErrorExt, IoResultExt, MilliErrorExt, MilliResultExt as _};
 use crate::filter::parse_local_index_filter;
 use crate::processing::AtomicDocumentStep;
 use crate::utils::UreqRequestWrapper;
@@ -74,7 +74,6 @@ impl IndexScheduler {
 
         let must_stop_processing = self.scheduler.must_stop_processing.clone();
         for (i, (_pattern, uid, export_settings)) in indexes.iter().enumerate() {
-            let err = |err| Error::from_milli(err, Some(uid.to_string()));
             if must_stop_processing.get() {
                 return Err(Error::AbortedTask);
             }
@@ -108,9 +107,8 @@ impl IndexScheduler {
             let filter_universe = filter
                 .map(|f| f.evaluate(&index_rtxn, &index, &fields_ids_map))
                 .transpose()
-                .map_err(err)?;
-            let whole_universe =
-                index.documents_ids(&index_rtxn).map_err(milli::Error::from).map_err(err)?;
+                .index_context(uid)?;
+            let whole_universe = index.documents_ids(&index_rtxn).index_context(uid)?;
             let universe = filter_universe.unwrap_or(whole_universe);
             let target = TargetInstance { remote_name: None, base_url, api_key };
             let ctx = ExportContext {
@@ -148,7 +146,6 @@ impl IndexScheduler {
         options: ExportOptions<'_>,
         ctx: ExportContext<'_>,
     ) -> Result<u64, Error> {
-        let err = |err| Error::from_milli(err, Some(options.index_uid.to_string()));
         let total_index_documents = ctx.universe.len();
         let task_network = options.task_network(total_index_documents);
 
@@ -176,8 +173,9 @@ impl IndexScheduler {
             }
             Err(e) => return Err(e),
         };
+        let uid = AnyIndex::new(options.index_uid);
         let primary_key =
-            ctx.index.primary_key(ctx.index_rtxn).map_err(milli::Error::from).map_err(err)?;
+            ctx.index.primary_key(ctx.index_rtxn).map_err(milli::Error::from).index_context(uid)?;
         if !index_exists {
             let url = route::url_from_base_and_route(target.base_url, route::indexes_root_path())
                 .map_err(|error| Error::InvalidRemoteUrl {
@@ -230,7 +228,7 @@ impl IndexScheduler {
         if !index_exists || options.override_settings {
             let mut settings =
                 settings::settings(ctx.index, ctx.index_rtxn, SecretPolicy::RevealSecrets)
-                    .map_err(err)?;
+                    .index_context(uid)?;
             // Remove the experimental chat setting if not enabled
             if ctx.features.check_chat_completions("exporting chat settings").is_err() {
                 settings.chat = Setting::NotSet;
@@ -296,7 +294,6 @@ impl IndexScheduler {
                     target.remote_name,
                     bearer.as_deref(),
                     Some(&(import_data, network_change_origin.clone(), metadata)),
-                    &err,
                 )?;
             }
             return Ok(0);
@@ -306,7 +303,7 @@ impl IndexScheduler {
             .broadcast(|broadcast| {
                 let mut task_network = options.task_network(total_index_documents);
 
-                let index_rtxn = ctx.index.read_txn().map_err(milli::Error::from).map_err(err)?;
+                let index_rtxn = ctx.index.read_txn().index_context(uid)?;
 
                 let mut buffer = Vec::new();
                 let mut tmp_buffer = Vec::new();
@@ -320,14 +317,15 @@ impl IndexScheduler {
                         metadata.task_key = Some(docid);
                     }
 
-                    let document = ctx.index.document(&index_rtxn, docid).map_err(err)?;
+                    let document = ctx.index.document(&index_rtxn, docid).index_context(uid)?;
 
                     let mut document =
-                        obkv_to_json(&all_fields, &fields_ids_map, document).map_err(err)?;
+                        obkv_to_json(&all_fields, &fields_ids_map, document).index_context(uid)?;
 
                     // TODO definitely factorize this code
                     'inject_vectors: {
-                        let embeddings = ctx.index.embeddings(&index_rtxn, docid).map_err(err)?;
+                        let embeddings =
+                            ctx.index.embeddings(&index_rtxn, docid).index_context(uid)?;
 
                         if embeddings.is_empty() {
                             break 'inject_vectors;
@@ -338,7 +336,7 @@ impl IndexScheduler {
                             .or_insert(serde_json::Value::Object(Default::default()));
 
                         let serde_json::Value::Object(vectors) = vectors else {
-                            return Err(err(milli::Error::UserError(
+                            return Err(milli::Error::UserError(
                                 milli::UserError::InvalidVectorsMapType {
                                     document_id: {
                                         if let Ok(Some(Ok(index))) = ctx
@@ -357,7 +355,8 @@ impl IndexScheduler {
                                     },
                                     value: vectors.clone(),
                                 },
-                            )));
+                            )
+                            .index_context(uid));
                         };
 
                         for (
@@ -384,8 +383,7 @@ impl IndexScheduler {
                     tmp_buffer.clear();
                     serde_json::to_writer(&mut tmp_buffer, &document)
                         .map_err(milli::InternalError::from)
-                        .map_err(milli::Error::from)
-                        .map_err(err)?;
+                        .index_context(uid)?;
 
                     // Make sure we put at least one document in the buffer even
                     // though we might go above the buffer limit before sending
@@ -399,7 +397,6 @@ impl IndexScheduler {
                             target.remote_name,
                             bearer.as_deref(),
                             task_network.as_ref(),
-                            &err,
                         )?;
                         buffer.clear();
                         compressed_buffer.clear();
@@ -430,13 +427,14 @@ impl IndexScheduler {
                         target.remote_name,
                         bearer.as_deref(),
                         task_network.as_ref(),
-                        &err,
                     )?;
                 }
 
                 Ok(())
             })
-            .map_err(|e| err(milli::Error::InternalError(InternalError::PanicInThreadPool(e))))?;
+            .map_err(|e| {
+                milli::Error::InternalError(InternalError::PanicInThreadPool(e)).index_context(uid)
+            })?;
         for result in results {
             result?;
         }
@@ -504,7 +502,7 @@ impl IndexScheduler {
         use meilisearch_types::index_uid::DsrIndex;
         use meilisearch_types::milli::dynamic_search_rules::DynamicSearchRulesView;
 
-        let err = |err| Error::from_milli(err, Some(DsrIndex::dsr_uid().to_string()));
+        use crate::error::MilliResultExt as _;
 
         let bearer = target.api_key.map(|api_key| format!("Bearer {api_key}"));
         let url =
@@ -525,7 +523,7 @@ impl IndexScheduler {
             },
         };
 
-        let all_rules = dsrs.all_rule_ids().map_err(err)?;
+        let all_rules = dsrs.all_rule_ids().index_context(DsrIndex)?;
         let url = url.to_string();
 
         let mut task_network = options.task_network(all_rules.len());
@@ -559,7 +557,7 @@ impl IndexScheduler {
 
         let results = request_threads()
             .broadcast(|broadcast| -> Result<_, Error> {
-                let rtxn = index.read_txn().map_err(Into::into).map_err(err)?;
+                let rtxn = index.read_txn().index_context(DsrIndex)?;
                 let dsrs = DynamicSearchRulesView::new(index, &rtxn, db_fields_ids_map);
 
                 let mut task_network = options.task_network(all_rules.len());
@@ -576,16 +574,15 @@ impl IndexScheduler {
                     let dsr = dsrs
                         .get_from_internal_id(docid)
                         .transpose()
-                        .ok_or_else(|| {
-                            milli::UserError::UnknownInternalDocumentId { document_id: docid }
-                                .into()
+                        .ok_or_else(|| milli::UserError::UnknownInternalDocumentId {
+                            document_id: docid,
                         })
-                        .map_err(err)?
-                        .map_err(err)?;
+                        .index_context(DsrIndex)?
+                        .index_context(DsrIndex)?;
 
                     let dsr =
                         DynamicSearchRule::try_from_meili_doc(dsr, milli::FaultSource::Runtime)
-                            .map_err(err)?;
+                            .index_context(DsrIndex)?;
 
                     let (dsr_uid, dsr) = dsr.into_uid_update();
 
@@ -611,7 +608,10 @@ impl IndexScheduler {
 
                 Ok(())
             })
-            .map_err(|e| err(milli::Error::InternalError(InternalError::PanicInThreadPool(e))))?;
+            .map_err(|e| {
+                milli::Error::InternalError(InternalError::PanicInThreadPool(e))
+                    .index_context(DsrIndex)
+            })?;
         for result in results {
             result?;
         }
@@ -665,13 +665,12 @@ fn send_buffer<'a>(
     remote_name: Option<&str>,
     bearer: Option<&'a str>,
     task_network: Option<&(ImportData, Origin, ImportMetadata)>,
-    err: &'a impl Fn(milli::Error) -> crate::Error,
 ) -> Result<ControlFlow<(), ()>> {
     // We compress the documents before sending them
     let mut encoder: GzEncoder<&mut &mut Vec<u8>> =
         GzEncoder::new(&mut compressed_buffer, Compression::default());
-    encoder.write_all(buffer).map_err(milli::Error::from).map_err(err)?;
-    encoder.finish().map_err(milli::Error::from).map_err(err)?;
+    encoder.write_all(buffer).other_context("writing to compressed buffer")?;
+    encoder.finish().other_context("finalizing compressed buffer")?;
 
     let res = retry(must_stop_processing, documents_url, "sending documents", |documents_url| {
         let mut request = agent.post(documents_url);
