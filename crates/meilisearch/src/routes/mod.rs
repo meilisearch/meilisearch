@@ -56,7 +56,7 @@ use crate::search::{
     INCLUDE_METADATA_HEADER,
 };
 use crate::search_queue::SearchQueue;
-pub use json_log::JsonLog;
+pub use nested_log::NestedLog;
 
 const PAGINATION_DEFAULT_LIMIT: usize = 20;
 const PAGINATION_DEFAULT_LIMIT_FN: fn() -> usize = || 20;
@@ -70,13 +70,13 @@ mod export;
 mod export_analytics;
 pub mod features;
 pub mod indexes;
-mod json_log;
 mod logs;
 mod mcp;
 mod mcp_analytics;
 mod metrics;
 mod multi_search;
 mod multi_search_analytics;
+mod nested_log;
 pub mod network;
 mod open_api_utils;
 pub mod render;
@@ -457,7 +457,7 @@ async fn get_stats(
     let stats =
         create_all_stats((*index_scheduler).clone(), (*auth_controller).clone(), filters, params)?;
 
-    debug!(returns = crate::json_log!(&stats), "Get stats");
+    debug!(returns = crate::nested_log!(&stats), "Get stats");
     Ok(HttpResponse::Ok().json(stats))
 }
 

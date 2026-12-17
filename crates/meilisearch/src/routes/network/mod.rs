@@ -23,7 +23,7 @@ use crate::analytics::{Aggregate, Analytics};
 use crate::error::MeilisearchHttpError;
 use crate::extractors::authentication::policies::ActionPolicy;
 use crate::extractors::authentication::GuardedData;
-use crate::json_log;
+use crate::nested_log;
 
 #[cfg(not(feature = "enterprise"))]
 mod community_edition;
@@ -77,7 +77,7 @@ async fn get_network(
     index_scheduler.features().check_network("Using the /network route")?;
 
     let mut network = index_scheduler.network();
-    debug!(returns = json_log!(&network), "Get network");
+    debug!(returns = nested_log!(&network), "Get network");
     network.hide_secrets();
     Ok(HttpResponse::Ok().json(network))
 }

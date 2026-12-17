@@ -30,7 +30,7 @@ use crate::analytics::Analytics;
 use crate::extractors::authentication::policies::DoubleActionPolicy;
 use crate::extractors::authentication::GuardedData;
 use crate::extractors::sequential_extractor::SeqHandler;
-use crate::json_log;
+use crate::nested_log;
 use crate::routes::render_analytics::RenderAggregator;
 
 #[routes::routes(
@@ -105,7 +105,7 @@ pub async fn render_post(
     analytics: web::Data<Analytics>,
 ) -> Result<HttpResponse, ResponseError> {
     let query = params.into_inner();
-    debug!(parameters = json_log!(&query), "Render document");
+    debug!(parameters = nested_log!(&query), "Render document");
     let mut aggregate = RenderAggregator::from_query(&query);
     let features = index_scheduler.features();
     let (index_scheduler, auth_filter) = index_scheduler.into_inner();
@@ -183,7 +183,7 @@ pub async fn render_post(
 
     let result = RenderResult { template, rendered };
 
-    debug!(returns = json_log!(&result), "Render document");
+    debug!(returns = nested_log!(&result), "Render document");
     Ok(HttpResponse::Ok().json(result))
 }
 

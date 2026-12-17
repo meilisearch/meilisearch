@@ -23,7 +23,7 @@ use crate::documents_retrieval::{fixup_query_federation, preprocess_filters, Doc
 use crate::error::MeilisearchHttpError;
 use crate::extractors::authentication::policies::*;
 use crate::extractors::authentication::GuardedData;
-use crate::json_log;
+use crate::nested_log;
 use crate::personalization::PersonalizationService;
 use crate::routes::indexes::search_analytics::{SearchAggregator, SearchGET, SearchPOST};
 use crate::routes::parse_include_metadata_header;
@@ -593,7 +593,7 @@ pub async fn search_with_url_query(
 
         let (search_result, progress) = search_result?;
 
-        debug!(request_uid = ?request_uid, returns = json_log!(&search_result), progress = json_log!(&progress), "Search get");
+        debug!(request_uid = ?request_uid, returns = nested_log!(&search_result, "hits"), progress = nested_log!(&progress), "Search get");
 
         Ok(HttpResponse::Ok().json(search_result))
     } else {
@@ -659,7 +659,7 @@ pub async fn legacy_search_with_url_query(
 
     let search_result = search_result?;
 
-    debug!(request_uid = ?request_uid, returns = json_log!(&search_result), progress = json_log!(&progress.accumulated_durations()), "Search get");
+    debug!(request_uid = ?request_uid, returns = nested_log!(&search_result, "hits"), progress = nested_log!(&progress.accumulated_durations()), "Search get");
 
     Ok(HttpResponse::Ok().json(search_result))
 }
@@ -874,7 +874,7 @@ pub async fn search_with_post(
         let permit = search_queue.try_get_search_permit(&progress).await?;
 
         let query = params.into_inner();
-        debug!(request_uid = ?request_uid, parameters = json_log!(&query), "Search post");
+        debug!(request_uid = ?request_uid, parameters = nested_log!(&query), "Search post");
 
         let mut aggregate = SearchAggregator::<SearchPOST>::from_query(&query);
 
@@ -912,7 +912,7 @@ pub async fn search_with_post(
 
         let (search_result, progress) = search_result?;
 
-        debug!(request_uid = ?request_uid, returns = json_log!(&search_result), progress = json_log!(&progress), "Search post");
+        debug!(request_uid = ?request_uid, returns = nested_log!(&search_result, "hits"), progress = nested_log!(&progress), "Search post");
 
         Ok(HttpResponse::Ok().json(search_result))
     } else {
@@ -945,7 +945,7 @@ pub async fn legacy_search_with_post(
     let permit = search_queue.try_get_search_permit(&progress).await?;
 
     let mut query = params.into_inner();
-    debug!(request_uid = ?request_uid, parameters = json_log!(&query), "Search post");
+    debug!(request_uid = ?request_uid, parameters = nested_log!(&query), "Search post");
 
     // Tenant token search_rules.
     let (index_scheduler, auth_filter) = index_scheduler.into_inner();
@@ -979,7 +979,7 @@ pub async fn legacy_search_with_post(
 
     let search_result = search_result?;
 
-    debug!(request_uid = ?request_uid, returns = json_log!(&search_result), progress = json_log!(&progress.accumulated_durations()), "Search post");
+    debug!(request_uid = ?request_uid, returns = nested_log!(&search_result, "hits"), progress = nested_log!(&progress.accumulated_durations()), "Search post");
 
     Ok(HttpResponse::Ok().json(search_result))
 }

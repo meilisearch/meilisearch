@@ -19,7 +19,7 @@ use crate::documents_retrieval::{preprocess_filters, DocumentSearch};
 use crate::error::MeilisearchHttpError;
 use crate::extractors::authentication::policies::ActionPolicy;
 use crate::extractors::authentication::GuardedData;
-use crate::json_log;
+use crate::nested_log;
 use crate::personalization::PersonalizationService;
 use crate::routes::parse_include_metadata_header;
 use crate::search::federated::types::PreprocessedQuery;
@@ -168,7 +168,7 @@ pub async fn multi_search_with_post(
         let federated_search = params.into_inner();
         debug!(
             request_uid = ?request_uid,
-            parameters = json_log!(&federated_search),
+            parameters = nested_log!(&federated_search),
             "Multi-search"
         );
 
@@ -197,8 +197,8 @@ pub async fn multi_search_with_post(
                 .map(|(search_result, progress)| {
                     debug!(
                         request_uid = ?request_uid,
-                        returns = json_log!(&search_result),
-                        progress = json_log!(&progress),
+                        returns = nested_log!(&search_result, "hits"),
+                        progress = nested_log!(&progress),
                         "Federated-search"
                     );
                     HttpResponse::Ok().json(search_result)
@@ -215,8 +215,8 @@ pub async fn multi_search_with_post(
                         .collect();
                     debug!(
                         request_uid = ?request_uid,
-                        returns = json_log!(&search_results),
-                        progress = json_log!(&progress_trace),
+                        returns = nested_log!(&search_results, "hits"),
+                        progress = nested_log!(&progress_trace),
                         "Multi-search"
                     );
                     HttpResponse::Ok().json(SearchResults { results: search_results })
@@ -277,8 +277,8 @@ pub async fn legacy_multi_search_with_post(
 
     debug!(
         request_uid = ?request_uid,
-        federation = json_log!(&federation),
-        parameters = json_log!(&queries),
+        federation = nested_log!(&federation),
+        parameters = nested_log!(&queries),
         "Multi-search"
     );
 
@@ -380,8 +380,8 @@ pub async fn legacy_multi_search_with_post(
 
             debug!(
                 request_uid = ?request_uid,
-                returns = json_log!(&search_result),
-                progress = json_log!(&progress.accumulated_durations()),
+                returns = nested_log!(&search_result, "hits"),
+                progress = nested_log!(&progress.accumulated_durations()),
                 "Federated-search"
             );
 
@@ -447,8 +447,8 @@ pub async fn legacy_multi_search_with_post(
 
             debug!(
                 request_uid = ?request_uid,
-                returns = json_log!(&search_results),
-                progress = json_log!(&progress.accumulated_durations()),
+                returns = nested_log!(&search_results, "hits"),
+                progress = nested_log!(&progress.accumulated_durations()),
                 "Multi-search"
             );
 

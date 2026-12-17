@@ -2,12 +2,14 @@ use serde::Serialize;
 use serde_json::{json, Value as Json};
 use valuable::{Listable, Mappable, Valuable, Value, Visit};
 
-#[repr(transparent)]
-pub struct JsonLog(Json);
+pub struct NestedLog {
+    value: Json,
+    skip_field: Option<&'static str>,
+}
 
-impl JsonLog {
-    pub fn from_ref<T: Serialize>(value: &T) -> Self {
-        Self(json!(value))
+impl NestedLog {
+    pub fn new<T: Serialize>(value: &T, skip_field: Option<&'static str>) -> Self {
+        Self { value: json!(value), skip_field }
     }
 
     pub fn into_log(&self) -> valuable::Value<'_> {
@@ -15,9 +17,9 @@ impl JsonLog {
     }
 }
 
-impl Valuable for JsonLog {
+impl Valuable for NestedLog {
     fn as_value(&self) -> Value<'_> {
-        match &self.0 {
+        match &self.value {
             Json::Null => Value::Unit,
             Json::Bool(value) => Value::Bool(*value),
             Json::Number(number) => {
@@ -38,15 +40,20 @@ impl Valuable for JsonLog {
     }
 
     fn visit(&self, visit: &mut dyn Visit) {
-        match &self.0 {
+        match &self.value {
             Json::Array(items) => {
                 for item in items {
-                    visit.visit_value(JsonLog::from_ref(item).as_value());
+                    visit.visit_value(NestedLog::new(item, self.skip_field).as_value());
                 }
             }
             Json::Object(map) => {
                 for (key, value) in map {
-                    visit.visit_entry(Value::String(key), JsonLog::from_ref(value).as_value());
+                    if self.skip_field != Some(key.as_str()) {
+                        visit.visit_entry(
+                            Value::String(key),
+                            NestedLog::new(value, self.skip_field).as_value(),
+                        );
+                    }
                 }
             }
             _ => visit.visit_value(self.as_value()),
@@ -54,18 +61,18 @@ impl Valuable for JsonLog {
     }
 }
 
-impl Listable for JsonLog {
+impl Listable for NestedLog {
     fn size_hint(&self) -> (usize, Option<usize>) {
-        match &self.0 {
+        match &self.value {
             Json::Array(items) => (items.len(), Some(items.len())),
             _ => (0, Some(0)),
         }
     }
 }
 
-impl Mappable for JsonLog {
+impl Mappable for NestedLog {
     fn size_hint(&self) -> (usize, Option<usize>) {
-        match &self.0 {
+        match &self.value {
             Json::Object(map) => (map.len(), Some(map.len())),
             _ => (0, Some(0)),
         }
@@ -73,8 +80,11 @@ impl Mappable for JsonLog {
 }
 
 #[macro_export]
-macro_rules! json_log {
+macro_rules! nested_log {
+    ($value:expr, $skip_field:expr) => {
+        $crate::routes::NestedLog::new($value, Some($skip_field)).into_log()
+    };
     ($value:expr) => {
-        $crate::routes::JsonLog::from_ref($value).into_log()
+        $crate::routes::NestedLog::new($value, None).into_log()
     };
 }
