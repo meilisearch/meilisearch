@@ -129,7 +129,7 @@ where
     loop {
         // Current prefixes are only inserted once and each prefix is only inserted once.
         if current_word.as_bytes().starts_with(current_prefix) {
-            let current_prefix = std::str::from_utf8(current_prefix)?;
+            let _ = std::str::from_utf8(current_prefix)?;
             // safety: Prefixes are 3 bytes or less
             let current_prefix = MiniString::new(current_prefix).unwrap();
             output.insert(current_prefix);
