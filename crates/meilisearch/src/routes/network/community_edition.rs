@@ -14,6 +14,7 @@ use crate::analytics::Analytics;
 use crate::error::MeilisearchHttpError;
 use crate::extractors::authentication::policies::ActionPolicy;
 use crate::extractors::authentication::GuardedData;
+use crate::nested_log;
 
 pub async fn patch_network(
     index_scheduler: GuardedData<ActionPolicy<{ actions::NETWORK_UPDATE }>, Data<IndexScheduler>>,
@@ -23,7 +24,10 @@ pub async fn patch_network(
 ) -> Result<HttpResponse, ResponseError> {
     let new_network = new_network.0;
     let old_network = index_scheduler.network();
-    debug!(parameters = ?new_network, "Patch network");
+    debug!(
+        parameters = nested_log!(&new_network, redact:"searchApiKey", redact:"writeApiKey"),
+        "Patch network"
+    );
 
     if new_network.leader.as_ref().set().is_some() {
         use meilisearch_types::error::Code;

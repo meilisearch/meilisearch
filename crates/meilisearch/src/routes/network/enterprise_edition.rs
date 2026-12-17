@@ -30,6 +30,7 @@ use crate::analytics::Analytics;
 use crate::error::MeilisearchHttpError;
 use crate::extractors::authentication::policies::ActionPolicy;
 use crate::extractors::authentication::GuardedData;
+use crate::nested_log;
 use crate::proxy::{self, proxy, Body, ProxyError};
 use crate::routes::tasks::AllTasks;
 use crate::routes::SummarizedTaskView;
@@ -86,7 +87,10 @@ async fn patch_network_without_origin(
 ) -> Result<HttpResponse, ResponseError> {
     let new_network = new_network.0;
     let old_network = index_scheduler.network();
-    debug!(parameters = ?new_network, "Patch network");
+    debug!(
+        parameters = nested_log!(&new_network, redact:"searchApiKey", redact:"writeApiKey"),
+        "Patch network"
+    );
 
     if !matches!(new_network.previous_remotes, Setting::NotSet) {
         return Err(MeilisearchHttpError::UnexpectedNetworkPreviousRemotes.into());
@@ -299,7 +303,7 @@ async fn patch_network_without_origin(
         }
 
         let task: SummarizedTaskView = task.into();
-        debug!("returns: {:?}", task);
+        debug!(returns = nested_log!(&task));
         Ok(HttpResponse::Accepted().json(task))
     } else {
         tokio::task::spawn_blocking({
@@ -325,7 +329,11 @@ async fn patch_network_with_origin(
     analytics: Data<Analytics>,
 ) -> Result<HttpResponse, ResponseError> {
     let merged_network = merged_network.into_inner();
-    debug!(parameters = ?merged_network, ?origin, "Patch network");
+    debug!(
+        parameters = nested_log!(&merged_network, redact:"searchApiKey", redact:"writeApiKey"),
+        ?origin,
+        "Patch network"
+    );
     let mut remotes = BTreeMap::new();
     let mut shards = BTreeMap::new();
     let mut old_network = index_scheduler.network();
@@ -400,7 +408,7 @@ async fn patch_network_with_origin(
     };
 
     let task: SummarizedTaskView = task.into();
-    debug!("returns: {:?}", task);
+    debug!(returns = nested_log!(&task));
     Ok(HttpResponse::Accepted().json(task))
 }
 

@@ -10,7 +10,7 @@ ARG     COMMIT_DATE
 ARG     GIT_TAG
 ARG     EXTRA_ARGS
 ENV     VERGEN_GIT_SHA=${COMMIT_SHA} VERGEN_GIT_COMMIT_TIMESTAMP=${COMMIT_DATE} VERGEN_GIT_DESCRIBE=${GIT_TAG}
-ENV     RUSTFLAGS="-C target-feature=-crt-static"
+ENV     RUSTFLAGS="-C target-feature=-crt-static --cfg tracing_unstable"
 
 COPY    . .
 RUN     set -eux; \

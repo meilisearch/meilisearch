@@ -22,6 +22,7 @@ use crate::analytics::{Aggregate, Analytics};
 use crate::documents_retrieval::{preprocess_filters, RemoteErrors};
 use crate::extractors::authentication::policies::*;
 use crate::extractors::authentication::GuardedData;
+use crate::nested_log;
 use crate::routes::indexes::search::search_kind;
 use crate::search::federated::types::{PreprocessableQuery, PreprocessedQuery};
 use crate::search::federated::NetworkPartitioner;
@@ -315,7 +316,7 @@ pub async fn search(
     let permit = search_queue.try_get_search_permit(&progress).await?;
 
     let mut query = params.into_inner();
-    debug!(parameters = ?query, "Facet search");
+    debug!(parameters = nested_log!(&query), "Facet search");
 
     // Tenant token search_rules.
     // NOTE: must be applied **BEFORE** proxying the query so that the tenant token sent to the original machine is taken into account
@@ -372,7 +373,7 @@ pub async fn search(
 
     let search_result = search_result?;
 
-    debug!(returns = ?search_result, "Facet search");
+    debug!(returns = nested_log!(&search_result, count:"facetHits"), "Facet search");
     Ok(HttpResponse::Ok().json(search_result))
 }
 

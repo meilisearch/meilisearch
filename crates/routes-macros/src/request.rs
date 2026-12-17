@@ -386,11 +386,13 @@ struct Uses {
     pub response: bool,
     /// type is stored in DB
     pub db: bool,
+    /// log
+    pub log: bool,
 }
 
 impl Uses {
     pub fn needs_serialize(&self) -> bool {
-        self.proxied || self.setting || self.response || self.db
+        self.proxied || self.setting || self.response || self.db || self.log
     }
 
     pub fn needs_deserialize(&self) -> bool {
@@ -690,6 +692,9 @@ fn parse_request_item_attr_arg(
         }
         ident if ident == "db" => {
             uses.db = true;
+        }
+        ident if ident == "log" => {
+            uses.log = true;
         }
         ident if ident == "validate" => {
             let eq: Token![=] = meta.input.parse()?;
