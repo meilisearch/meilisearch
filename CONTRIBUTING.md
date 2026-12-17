@@ -131,6 +131,16 @@ Meilisearch follows the [cargo xtask](https://github.com/matklad/cargo-xtask) wo
 
 Run `cargo xtask --help` from the root of the repository to find out what is available.
 
+### List duplicated dependencies
+
+Some dependencies are present in several versions in `Cargo.lock`. To list them:
+
+```bash
+cargo xtask list-duplicated-dependencies
+```
+
+Run `cargo tree -i <crate>@<version>` to find out where a given version comes from.
+
 ### Update the openAPI file if the API changed
 
 To update the openAPI file in the code, see [sprint_issue.md](https://github.com/meilisearch/meilisearch/blob/main/.github/ISSUE_TEMPLATE/sprint_issue.md#reminders-when-modifying-the-api).

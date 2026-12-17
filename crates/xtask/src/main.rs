@@ -39,6 +39,8 @@ struct PrototypeArgs {
 #[allow(clippy::large_enum_variant)] // please, that's enough...
 enum Command {
     ListFeatures(ListFeaturesArgs),
+    /// List the dependencies present in several versions in the lock file
+    ListDuplicatedDependencies,
     Bench(BenchArgs),
     GeneratePrototype(PrototypeArgs),
     Test(TestArgs),
@@ -48,6 +50,7 @@ fn main() -> anyhow::Result<()> {
     let args = Command::parse();
     match args {
         Command::ListFeatures(args) => list_features(args),
+        Command::ListDuplicatedDependencies => list_duplicated_dependencies()?,
         Command::Bench(args) => xtask::bench::run(args)?,
         Command::GeneratePrototype(args) => generate_prototype(args)?,
         Command::Test(args) => xtask::test::run(args)?,
@@ -67,6 +70,35 @@ fn list_features(args: ListFeaturesArgs) {
         .collect();
     let features = features.join(" ");
     println!("{features}")
+}
+
+fn list_duplicated_dependencies() -> anyhow::Result<()> {
+    let output = std::process::Command::new(env!("CARGO"))
+        .args(["tree", "--duplicates", "--depth", "0", "--target", "all", "--edges", "normal"])
+        .stderr(Stdio::inherit())
+        .output()?;
+    anyhow::ensure!(output.status.success(), "cargo tree failed");
+    let output = String::from_utf8(output.stdout)?;
+
+    let mut lines: Vec<&str> = output.lines().filter(|line| !line.is_empty()).collect();
+    lines.dedup();
+    for versions in lines.chunk_by(|a, b| a.split(' ').next() == b.split(' ').next()) {
+        if versions.len() > 1 {
+            for version in versions {
+                let (name, version) = version.split_once(" v").unwrap();
+                println!("{name}@{version}");
+            }
+        }
+    }
+
+    eprintln!();
+    eprintln!("You can list the tree of dependencies importing a particular dependency:");
+    eprintln!("    cargo tree --target all -i <crate>@<version>");
+    eprintln!();
+    eprintln!("You can list the different dependencies versions by omitting the version:");
+    eprintln!("    cargo tree --target all -i <crate>");
+
+    Ok(())
 }
 
 fn generate_prototype(args: PrototypeArgs) -> anyhow::Result<()> {
