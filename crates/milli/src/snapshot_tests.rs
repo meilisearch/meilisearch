@@ -6,7 +6,7 @@ use charabia::TokenizerBuilder;
 use roaring::RoaringBitmap;
 
 use crate::heed_codec::facet::{FacetGroupKey, FacetGroupValue};
-use crate::{make_db_snap_from_iter, obkv_to_json, Index};
+use crate::{fetch_from_env_or, make_db_snap_from_iter, obkv_to_json, Index};
 
 #[track_caller]
 pub fn default_db_snapshot_settings_for_test(name: Option<&str>) -> (insta::Settings, String) {
@@ -549,9 +549,7 @@ pub fn convert_snap_to_hash_if_needed<'snap>(
     snap: &'snap str,
     inline: bool,
 ) -> Vec<(String, Cow<'snap, str>)> {
-    let store_whole_snapshot =
-        std::env::var("MILLI_TEST_FULL_SNAPS").unwrap_or_else(|_| "false".to_owned());
-    let store_whole_snapshot: bool = store_whole_snapshot.parse().unwrap();
+    let store_whole_snapshot = fetch_from_env_or("MILLI_TEST_FULL_SNAPS", false);
 
     let max_len = if inline { 256 } else { 2048 };
 

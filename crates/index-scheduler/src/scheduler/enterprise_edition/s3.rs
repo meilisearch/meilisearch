@@ -6,6 +6,7 @@
 use meilisearch_types::heed::Env;
 use meilisearch_types::index_uid::AnyIndex;
 use meilisearch_types::milli;
+use meilisearch_types::milli::fetch_from_env_or;
 use meilisearch_types::milli::progress::Progress;
 use meilisearch_types::tasks::{Status, Task};
 
@@ -17,20 +18,12 @@ impl IndexScheduler {
         web_identity_token_file: &std::path::Path,
         ip_policy: http_client::policy::IpPolicy,
     ) -> anyhow::Result<StsCredentials> {
-        use std::env::VarError;
-
         let token = tokio::fs::read_to_string(web_identity_token_file)
             .await
             .map_err(|e| anyhow::anyhow!("Failed to read web identity token file: {e}"))?;
 
         let duration: u32 =
-            match std::env::var("MEILI_EXPERIMENTAL_S3_WEB_IDENTITY_TOKEN_DURATION_SECONDS") {
-                Ok(s) => s.parse()?,
-                Err(VarError::NotPresent) => 3600,
-                Err(VarError::NotUnicode(e)) => {
-                    anyhow::bail!("Invalid duration: {e:?}")
-                }
-            };
+            fetch_from_env_or("MEILI_EXPERIMENTAL_S3_WEB_IDENTITY_TOKEN_DURATION_SECONDS", 3600);
 
         let form_data = [
             ("Action", "AssumeRoleWithWebIdentity"),

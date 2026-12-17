@@ -4,7 +4,10 @@ use actix_http::uri::PathAndQuery;
 pub use error::ProxySearchError;
 use error::ReqwestErrorWithoutUrl;
 use http_client::reqwest::{Method, RequestBuilder, Response, StatusCode};
-use meilisearch_types::network::{route, Remote};
+use meilisearch_types::{
+    milli::fetch_from_env_or,
+    network::{route, Remote},
+};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
@@ -103,10 +106,7 @@ pub struct ProxySearchParams {
 
 impl ProxySearchParams {
     pub fn new_with_deadline_from_env(client: http_client::reqwest::Client) -> Self {
-        let timeout = std::env::var("MEILI_EXPERIMENTAL_REMOTE_SEARCH_TIMEOUT_SECONDS")
-            .ok()
-            .map(|p| p.parse().unwrap())
-            .unwrap_or(25);
+        let timeout = fetch_from_env_or("MEILI_EXPERIMENTAL_REMOTE_SEARCH_TIMEOUT_SECONDS", 25);
 
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout);
 
