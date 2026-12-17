@@ -14,6 +14,7 @@ use byte_unit::{Byte, ParseError, UnitType};
 use clap::Parser;
 use itertools::Itertools as _;
 use meilisearch_types::features::InstanceTogglableFeatures;
+use meilisearch_types::milli::update::new::indexer::MaxMemory;
 use meilisearch_types::milli::update::{
     EmbedderFailureModes, S3SnapshotOptions, StaticIndexerConfig,
 };
@@ -894,7 +895,9 @@ impl TryFrom<&IndexerOpts> for StaticIndexerConfig {
         Ok(Self {
             thread_pool,
             log_every_n: Some(DEFAULT_LOG_EVERY_N),
-            max_memory: max_indexing_memory.map(|b| b.as_u64() as usize),
+            max_memory: max_indexing_memory
+                .map(|b| MaxMemory::from_bytes(b.as_u64() as usize))
+                .unwrap_or(MaxMemory::unlimited()),
             max_threads: max_indexing_threads.0,
             max_positions_per_attributes: None,
             skip_index_budget: *skip_index_budget,

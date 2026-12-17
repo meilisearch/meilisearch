@@ -21,16 +21,15 @@ use crate::update::new::extract::perm_json_p;
 use crate::update::new::indexer::document_changes::{
     extract, DocumentChanges, Extractor, IndexingContext,
 };
-use crate::update::new::indexer::settings_change_extract;
 use crate::update::new::indexer::settings_changes::{
     DocumentsIndentifiers, SettingsChangeExtractor,
 };
+use crate::update::new::indexer::{settings_change_extract, MaxMemoryByThread};
 use crate::update::new::ref_cell_ext::RefCellExt as _;
 use crate::update::new::steps::IndexingStep;
 use crate::update::new::thread_local::{FullySend, ThreadLocal};
 use crate::update::new::{DocumentChange, DocumentIdentifiers};
 use crate::update::settings::SettingsDelta;
-use crate::update::GrenadParameters;
 use crate::{
     DocumentId, Error, FieldId, FieldIdMapMissingEntry, FilterableAttributesRule,
     GlobalFieldsIdsMap, InternalError, PatternMatch, Result, UserError, MAX_FACET_VALUE_LENGTH,
@@ -38,7 +37,7 @@ use crate::{
 
 pub struct FacetedExtractorData<'a, 'b> {
     sender: &'a FieldIdDocidFacetSender<'a, 'b>,
-    grenad_parameters: &'a GrenadParameters,
+    max_memory_by_thread: &'a MaxMemoryByThread,
     buckets: usize,
     filterable_attributes: &'a [FilterableAttributesRule],
     sortable_fields: &'a HashSet<String>,
@@ -53,7 +52,7 @@ impl<'extractor> Extractor<'extractor> for FacetedExtractorData<'_, '_> {
     fn init_data(&self, extractor_alloc: &'extractor Bump) -> Result<Self::Data> {
         Ok(RefCell::new(BalancedCaches::new_in(
             self.buckets,
-            self.grenad_parameters.max_memory_by_thread(),
+            self.max_memory_by_thread.get(),
             extractor_alloc,
         )))
     }
@@ -541,7 +540,7 @@ impl FacetedDocidsExtractor {
             let _entered = span.enter();
 
             let extractor = FacetedExtractorData {
-                grenad_parameters: indexing_context.grenad_parameters,
+                max_memory_by_thread: indexing_context.max_memory_by_thread,
                 buckets: rayon::current_num_threads(),
                 sender,
                 filterable_attributes: &filterable_attributes,
@@ -581,7 +580,7 @@ impl FacetedDocidsExtractor {
         let datastore = ThreadLocal::new();
         let extractor = FacetsSettingsExtractorsData {
             fid_docid_facet_sender,
-            max_memory_by_thread: indexing_context.grenad_parameters.max_memory_by_thread(),
+            max_memory_by_thread: *indexing_context.max_memory_by_thread,
             buckets: rayon::current_num_threads(),
             settings_delta,
         };
@@ -695,7 +694,7 @@ impl FacetedDocidsExtractor {
 
 struct FacetsSettingsExtractorsData<'a, 'b, SD> {
     fid_docid_facet_sender: &'a FieldIdDocidFacetSender<'a, 'b>,
-    max_memory_by_thread: Option<usize>,
+    max_memory_by_thread: MaxMemoryByThread,
     buckets: usize,
     settings_delta: &'a SD,
 }
@@ -708,7 +707,7 @@ impl<'extractor, SD: SettingsDelta + Sync> SettingsChangeExtractor<'extractor>
     fn init_data<'doc>(&'doc self, extractor_alloc: &'extractor Bump) -> crate::Result<Self::Data> {
         Ok(RefCell::new(BalancedCaches::new_in(
             self.buckets,
-            self.max_memory_by_thread,
+            self.max_memory_by_thread.get(),
             extractor_alloc,
         )))
     }

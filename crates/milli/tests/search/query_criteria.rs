@@ -7,7 +7,7 @@ use http_client::policy::IpPolicy;
 use itertools::Itertools;
 use maplit::hashset;
 use milli::progress::Progress;
-use milli::update::new::indexer;
+use milli::update::new::indexer::{self, MaxMemory};
 use milli::update::{
     IndexerConfig, MissingDocumentPolicy, RuntimeTogglableFeatures, Settings, StaticIndexerConfig,
 };
@@ -324,7 +324,10 @@ fn criteria_ascdesc() {
     let rtxn = index.read_txn().unwrap();
 
     // index documents
-    let config = StaticIndexerConfig { max_memory: Some(10 * 1024 * 1024), ..Default::default() };
+    let config = StaticIndexerConfig {
+        max_memory: MaxMemory::from_bytes(10 * 1024 * 1024),
+        ..Default::default()
+    };
     let config = IndexerConfig::new(&config, RuntimeTogglableFeatures::default());
     let indexer_alloc = Bump::new();
     let db_fields_ids_map = index.fields_ids_map(&rtxn).unwrap();
@@ -379,7 +382,7 @@ fn criteria_ascdesc() {
         &mut wtxn,
         &index,
         &milli::ThreadPoolNoAbortBuilder::new().build().unwrap(),
-        config.grenad_parameters(),
+        config.max_memory(),
         &db_fields_ids_map,
         new_fields_ids_map,
         primary_key,

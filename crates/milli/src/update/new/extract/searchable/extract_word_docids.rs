@@ -18,6 +18,7 @@ use crate::update::new::indexer::document_changes::{
 use crate::update::new::indexer::settings_changes::{
     settings_change_extract, DocumentsIndentifiers, SettingsChangeExtractor,
 };
+use crate::update::new::indexer::MaxMemoryByThread;
 use crate::update::new::ref_cell_ext::RefCellExt as _;
 use crate::update::new::steps::IndexingStep;
 use crate::update::new::thread_local::{FullySend, MostlySend, ThreadLocal};
@@ -251,7 +252,7 @@ impl<'extractor> WordDocidsCaches<'extractor> {
 
 pub struct WordDocidsExtractorData<'a> {
     tokenizer: DocumentTokenizer<'a>,
-    max_memory_by_thread: Option<usize>,
+    max_memory_by_thread: MaxMemoryByThread,
     buckets: usize,
     searchable_attributes: Option<Vec<&'a str>>,
 }
@@ -262,7 +263,7 @@ impl<'extractor> Extractor<'extractor> for WordDocidsExtractorData<'_> {
     fn init_data(&self, extractor_alloc: &'extractor Bump) -> Result<Self::Data> {
         Ok(RefCell::new(Some(WordDocidsBalancedCaches::new_in(
             self.buckets,
-            self.max_memory_by_thread,
+            self.max_memory_by_thread.get(),
             extractor_alloc,
         ))))
     }
@@ -318,7 +319,7 @@ impl WordDocidsExtractors {
         };
         let extractor_data = WordDocidsExtractorData {
             tokenizer: document_tokenizer,
-            max_memory_by_thread: indexing_context.grenad_parameters.max_memory_by_thread(),
+            max_memory_by_thread: *indexing_context.max_memory_by_thread,
             buckets: rayon::current_num_threads(),
             searchable_attributes: indexing_context.index.user_defined_searchable_fields(&rtxn)?,
         };
@@ -564,7 +565,7 @@ impl WordDocidsExtractors {
 
         let extractor_data = WordDocidsSettingsExtractorsData {
             tokenizers,
-            max_memory_by_thread: indexing_context.grenad_parameters.max_memory_by_thread(),
+            max_memory_by_thread: *indexing_context.max_memory_by_thread,
             buckets: rayon::current_num_threads(),
             settings_delta,
         };
@@ -899,7 +900,7 @@ impl WordDocidsExtractors {
 
 pub struct WordDocidsSettingsExtractorsData<'a, SD> {
     tokenizers: OneOrTwoTokenizers<'a>,
-    max_memory_by_thread: Option<usize>,
+    max_memory_by_thread: MaxMemoryByThread,
     buckets: usize,
     settings_delta: &'a SD,
 }
@@ -912,7 +913,7 @@ impl<'extractor, SD: SettingsDelta + Sync> SettingsChangeExtractor<'extractor>
     fn init_data<'doc>(&'doc self, extractor_alloc: &'extractor Bump) -> crate::Result<Self::Data> {
         Ok(RefCell::new(Some(WordDocidsBalancedCaches::new_in(
             self.buckets,
-            self.max_memory_by_thread,
+            self.max_memory_by_thread.get(),
             extractor_alloc,
         ))))
     }

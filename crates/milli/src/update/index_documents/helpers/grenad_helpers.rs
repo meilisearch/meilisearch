@@ -10,7 +10,7 @@ use crate::Result;
 const MAX_GRENAD_SORTER_USAGE: usize = 500 * 1024 * 1024; // 500 MiB
 
 pub fn create_writer<R: io::Write>(
-    typ: grenad::CompressionType,
+    typ: CompressionType,
     level: Option<u32>,
     file: R,
 ) -> grenad::Writer<BufWriter<R>> {
@@ -28,7 +28,7 @@ pub fn create_writer<R: io::Write>(
 pub fn create_sorter<MF: MergeFunction>(
     sort_algorithm: grenad::SortAlgorithm,
     merge: MF,
-    chunk_compression_type: grenad::CompressionType,
+    chunk_compression_type: CompressionType,
     chunk_compression_level: Option<u32>,
     max_nb_chunks: Option<usize>,
     max_memory: Option<usize>,
@@ -57,33 +57,4 @@ pub fn writer_into_reader(
     let mut file = writer.into_inner()?.into_inner().map_err(|err| err.into_error())?;
     file.rewind()?;
     grenad::Reader::new(BufReader::new(file)).map_err(Into::into)
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct GrenadParameters {
-    pub chunk_compression_type: CompressionType,
-    pub chunk_compression_level: Option<u32>,
-    pub max_memory: Option<usize>,
-    pub max_nb_chunks: Option<usize>,
-}
-
-impl Default for GrenadParameters {
-    fn default() -> Self {
-        Self {
-            chunk_compression_type: CompressionType::None,
-            chunk_compression_level: None,
-            max_memory: None,
-            max_nb_chunks: None,
-        }
-    }
-}
-
-impl GrenadParameters {
-    /// This function use the number of threads in the current threadpool to compute the value.
-    ///
-    /// This should be called inside of a rayon thread pool,
-    /// otherwise, it will take the global number of threads.
-    pub fn max_memory_by_thread(&self) -> Option<usize> {
-        self.max_memory.map(|max_memory| max_memory / rayon::current_num_threads())
-    }
 }
