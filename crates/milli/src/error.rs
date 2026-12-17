@@ -11,7 +11,7 @@ use serde_json::Value;
 use thiserror::Error;
 
 use crate::constants::{RESERVED_GEOJSON_FIELD_NAME, RESERVED_GEO_FIELD_NAME};
-use crate::documents::{self, DocumentsBatchCursorError};
+use crate::documents;
 use crate::thread_pool_no_abort::CaughtPanic;
 use crate::vector::settings::EmbeddingSettings;
 use crate::{CriterionError, DocumentId, FieldId, Object, SortError};
@@ -613,15 +613,6 @@ where
             grenad::Error::InvalidFormatVersion => {
                 Error::InternalError(InternalError::GrenadInvalidFormatVersion)
             }
-        }
-    }
-}
-
-impl From<DocumentsBatchCursorError> for Error {
-    fn from(error: DocumentsBatchCursorError) -> Error {
-        match error {
-            DocumentsBatchCursorError::Grenad(e) => Error::from(e),
-            DocumentsBatchCursorError::SerdeJson(e) => Error::from(InternalError::from(e)),
         }
     }
 }

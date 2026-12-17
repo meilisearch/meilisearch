@@ -1,27 +1,17 @@
 use std::borrow::Cow;
 use std::collections::BTreeSet;
+use std::io;
 
 use grenad::MergeFunction;
+use roaring::{MultiOps as _, RoaringBitmap};
 
 use crate::heed_codec::CboRoaringBitmapCodec;
 use crate::update::del_add::{DelAdd, KvReaderDelAdd, KvWriterDelAdd};
 use crate::Result;
 
 /// Do a union of all the CboRoaringBitmaps in the values.
-pub struct MergeCboRoaringBitmaps;
-
-impl MergeFunction for MergeCboRoaringBitmaps {
-    type Error = crate::Error;
-
-    fn merge<'a>(&self, _key: &[u8], values: &[Cow<'a, [u8]>]) -> Result<Cow<'a, [u8]>> {
-        if values.len() == 1 {
-            Ok(values[0].clone())
-        } else {
-            let mut vec = Vec::new();
-            CboRoaringBitmapCodec::merge_into(values, &mut vec)?;
-            Ok(Cow::from(vec))
-        }
-    }
+pub fn merge_cbo_roaring_bitmaps_materialized(values: &[Cow<[u8]>]) -> io::Result<RoaringBitmap> {
+    values.iter().map(|bytes| CboRoaringBitmapCodec::deserialize_from(bytes.as_ref())).union()
 }
 
 /// Do a union of CboRoaringBitmaps on both sides of a DelAdd obkv
