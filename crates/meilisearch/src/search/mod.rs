@@ -2972,7 +2972,7 @@ fn format_fields(
     locales: Option<&[Language]>,
     localized_attributes: &[LocalizedAttributesRule],
 ) -> milli::Result<(Option<MatchesPosition>, Document)> {
-    let mut matches_position = compute_matches.then(BTreeMap::new);
+    let mut matches_position: Option<MatchesPosition> = compute_matches.then(BTreeMap::new);
 
     // reduce the formatted option list to the attributes that should be formatted,
     // instead of all the attributes to display.
@@ -3025,7 +3025,7 @@ fn format_fields(
 
             if let Some(matches) = matches_position.as_mut() {
                 if !infos.is_empty() {
-                    matches.insert(key.to_owned(), infos);
+                    matches.entry(key.to_owned()).or_default().extend(infos);
                 }
             }
         },
