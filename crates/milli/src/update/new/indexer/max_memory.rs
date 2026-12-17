@@ -58,7 +58,7 @@ impl BBufferCapacity {
     }
 
     pub fn by_thread(self, num_threads: NonZeroUsize) -> BBufferCapacityByThread {
-        BBufferCapacityByThread { bytes: self.bytes / num_threads.get() }
+        BBufferCapacityByThread { bytes: self.bytes / num_threads }
     }
 }
 

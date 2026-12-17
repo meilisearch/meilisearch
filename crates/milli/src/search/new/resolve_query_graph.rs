@@ -79,7 +79,7 @@ pub fn compute_query_term_subset_docids_within_field_id(
             if let Some(word_fid_docids) =
                 ctx.get_db_word_fid_docids(universe, *word, fid)?.map(Cow::into_owned)
             {
-                docids |= &*ctx.get_phrase_docids(phrase)? & word_fid_docids;
+                docids |= ctx.get_phrase_docids(phrase)? & word_fid_docids;
             }
         }
     }
@@ -117,7 +117,7 @@ pub fn compute_query_term_subset_docids_within_position(
             if let Some(word_position_docids) =
                 ctx.get_db_word_position_docids(universe, *word, position)?.map(Cow::into_owned)
             {
-                docids |= &*ctx.get_phrase_docids(phrase)? & word_position_docids;
+                docids |= ctx.get_phrase_docids(phrase)? & word_position_docids;
             }
         }
     }
