@@ -389,6 +389,49 @@ async fn format_nested() {
 }
 
 #[actix_rt::test]
+async fn matches_position_in_array_of_strings() {
+    let server = Server::new_shared();
+    let index = server.unique_index();
+
+    let documents = json!([{ "id": 1, "array": ["Test 1", "Test 2", "Test 3"] }]);
+    let (response, _) = index.add_documents(documents, None).await;
+    server.wait_task(response.uid()).await.succeeded();
+
+    index
+        .search(json!({ "q": "test", "showMatchesPosition": true }), |response, code| {
+            assert_eq!(code, 200, "{}", response);
+            assert_json_snapshot!(response["hits"][0]["_matchesPosition"], @r###"
+            {
+              "array": [
+                {
+                  "start": 0,
+                  "length": 4,
+                  "indices": [
+                    0
+                  ]
+                },
+                {
+                  "start": 0,
+                  "length": 4,
+                  "indices": [
+                    1
+                  ]
+                },
+                {
+                  "start": 0,
+                  "length": 4,
+                  "indices": [
+                    2
+                  ]
+                }
+              ]
+            }
+            "###);
+        })
+        .await;
+}
+
+#[actix_rt::test]
 async fn displayedattr_2_smol() {
     let server = Server::new_shared();
     let index = server.unique_index();
