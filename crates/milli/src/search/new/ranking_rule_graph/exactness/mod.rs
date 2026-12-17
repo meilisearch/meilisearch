@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use roaring::RoaringBitmap;
 
 use super::{ComputedCondition, RankingRuleGraphTrait};
@@ -30,9 +32,10 @@ fn compute_docids(
     let candidates = match exact_term {
         // TODO I move the intersection here
         ExactTerm::Phrase(phrase) => ctx.get_phrase_docids(phrase)? & universe,
-        ExactTerm::Word(word) => {
-            ctx.word_docids(Some(universe), Word::Original(word))?.unwrap_or_default()
-        }
+        ExactTerm::Word(word) => ctx
+            .word_docids(Some(universe), Word::Original(word))?
+            .map(Cow::into_owned)
+            .unwrap_or_default(),
     };
 
     Ok(candidates)
