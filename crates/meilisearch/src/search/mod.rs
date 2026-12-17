@@ -9,7 +9,7 @@ use std::time::Instant;
 use deserr::Deserr;
 pub use federated::ProxyQuery;
 use index_scheduler::filter::parse_local_index_filter;
-use index_scheduler::{IndexScheduler, RoFeatures};
+use index_scheduler::{IndexScheduler, IndexUid as _, RoFeatures};
 use indexmap::IndexMap;
 use meilisearch_auth::{AuthFilter, IndexSearchRules};
 use meilisearch_types::deserr::DeserrJsonError;
@@ -17,7 +17,7 @@ use meilisearch_types::dynamic_search_rules::Conditions;
 use meilisearch_types::error::deserr_codes::*;
 use meilisearch_types::error::{Code, ResponseError};
 use meilisearch_types::heed::RoTxn;
-use meilisearch_types::index_uid::IndexUid;
+use meilisearch_types::index_uid::{IndexUid, UserIndex};
 use meilisearch_types::locales::Locale;
 use meilisearch_types::milli::dynamic_search_rules::{ConditionOutcomes, RuleActions};
 use meilisearch_types::milli::index::{self, EmbeddingsWithMetadata, SearchParameters};
@@ -676,7 +676,7 @@ pub enum SearchKind {
 impl SearchKind {
     pub(crate) fn semantic(
         index_scheduler: &index_scheduler::IndexScheduler,
-        index_uid: String,
+        index_uid: &str,
         index: &Index,
         embedder_name: &str,
         vector_len: Option<usize>,
@@ -694,7 +694,7 @@ impl SearchKind {
 
     pub(crate) fn hybrid(
         index_scheduler: &index_scheduler::IndexScheduler,
-        index_uid: String,
+        index_uid: &str,
         index: &Index,
         embedder_name: &str,
         semantic_ratio: f32,
@@ -713,7 +713,7 @@ impl SearchKind {
 
     pub(crate) fn embedder(
         index_scheduler: &index_scheduler::IndexScheduler,
-        index_uid: String,
+        index_uid: &str,
         index: &Index,
         embedder_name: &str,
         vector_len: Option<usize>,
@@ -721,6 +721,7 @@ impl SearchKind {
     ) -> Result<(String, Arc<Embedder>, bool), ResponseError> {
         let rtxn = index.read_txn()?;
         let embedder_configs = index.embedding_configs().embedding_configs(&rtxn)?;
+        let index_uid = UserIndex::try_from_uid(index_uid)?;
         let embedders = index_scheduler.embedders(index_uid, embedder_configs)?;
 
         let (embedder, quantized) = embedders
@@ -2687,7 +2688,7 @@ pub fn perform_similar(
 
     let (embedder_name, embedder, quantized) = SearchKind::embedder(
         index_scheduler,
-        index_uid.to_string(),
+        index_uid.as_str(),
         &index,
         &embedder,
         None,

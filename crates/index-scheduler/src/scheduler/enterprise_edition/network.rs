@@ -407,7 +407,7 @@ impl IndexScheduler {
                     .embedding_configs()
                     .embedding_configs(&index_wtxn)
                     .index_context(index_uid)?;
-                let embedders = self.embedders(index_uid.uid().to_string(), embedders)?;
+                let embedders = self.embedders(index_uid, embedders)?;
 
                 let shard_docids = index.shard_docids();
 

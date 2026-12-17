@@ -688,7 +688,7 @@ fn import_dump(
 
         let mut indexer = indexer::IndexOperations::new();
         let embedders = index.embedding_configs().embedding_configs(&rtxn)?;
-        let embedders = index_scheduler.embedders(uid.uid().to_string(), embedders)?;
+        let embedders = index_scheduler.embedders(uid, embedders)?;
 
         let mmap = unsafe { memmap2::Mmap::map(index_reader.documents_file())? };
 

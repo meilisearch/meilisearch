@@ -570,8 +570,7 @@ async fn search_local(
         let rtxn = index.read_txn()?;
         let deadline = index.search_deadline(&rtxn)?;
         let fields_ids_map = index.fields_ids_map(&rtxn)?;
-        let search_kind =
-            search_kind(&search_query, &index_scheduler, index_uid.to_string(), &index)?;
+        let search_kind = search_kind(&search_query, &index_scheduler, index_uid.as_str(), &index)?;
 
         let (search, _, _, _) = prepare_search(
             &index,

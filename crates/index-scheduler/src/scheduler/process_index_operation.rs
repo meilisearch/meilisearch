@@ -116,7 +116,7 @@ impl IndexScheduler {
                     .embedding_configs()
                     .embedding_configs(index_wtxn)
                     .index_context(index_uid)?;
-                let embedders = self.embedders(index_uid.uid().to_owned(), embedders)?;
+                let embedders = self.embedders(index_uid, embedders)?;
                 for operation in operations {
                     match operation {
                         DocumentOperation::Replace { content_file: _, on_missing_document } => {
@@ -338,7 +338,7 @@ impl IndexScheduler {
                         .embedding_configs()
                         .embedding_configs(index_wtxn)
                         .index_context(index_uid)?;
-                    let embedders = self.embedders(index_uid.uid().to_owned(), embedders)?;
+                    let embedders = self.embedders(index_uid, embedders)?;
 
                     progress.update_progress(DocumentEditionProgress::Indexing);
                     congestion = Some(
@@ -498,7 +498,7 @@ impl IndexScheduler {
                         .embedding_configs()
                         .embedding_configs(index_wtxn)
                         .index_context(index_uid)?;
-                    let embedders = self.embedders(index_uid.uid().to_owned(), embedders)?;
+                    let embedders = self.embedders(index_uid, embedders)?;
 
                     progress.update_progress(DocumentDeletionProgress::Indexing);
                     congestion = Some(

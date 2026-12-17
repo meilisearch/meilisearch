@@ -1373,9 +1373,9 @@ impl IndexScheduler {
         self.webhooks.get_runtime()
     }
 
-    pub fn embedders(
+    pub fn embedders<'a>(
         &self,
-        index_uid: String,
+        index_uid: impl IndexUid<'a>,
         embedding_configs: Vec<IndexEmbeddingConfig>,
     ) -> Result<RuntimeEmbedders> {
         let res: Result<_> = embedding_configs
@@ -1390,7 +1390,7 @@ impl IndexScheduler {
                     let document_template = prompt
                         .try_into()
                         .map_err(meilisearch_types::milli::Error::from)
-                        .map_err(|err| Error::from_milli(err, Some(index_uid.clone())))?;
+                        .index_context(index_uid)?;
 
                     let fragments = fragments
                         .into_inner()
@@ -1424,7 +1424,7 @@ impl IndexScheduler {
                             self.ip_policy().clone(),
                         )
                         .map_err(meilisearch_types::milli::vector::Error::from)
-                        .map_err(|err| Error::from_milli(err.into(), Some(index_uid.clone())))?,
+                        .map_err(|err| milli::Error::from(err).index_context(index_uid))?,
                     );
                     {
                         let mut embedders = self.embedders.write().unwrap();

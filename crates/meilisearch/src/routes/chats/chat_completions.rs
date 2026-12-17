@@ -402,8 +402,7 @@ async fn process_search_request(
     let ChatConfig { description: _, prompt: _, search_parameters } = index.chat_config(&rtxn)?;
     let query = SearchQuery { q, filter: None, ..SearchQuery::from(search_parameters) };
 
-    let search_kind =
-        search_kind(&query, index_scheduler.get_ref(), index_uid.to_string(), &index)?;
+    let search_kind = search_kind(&query, index_scheduler.get_ref(), index_uid.as_str(), &index)?;
 
     progress.update_progress(TotalProcessingTimeStep::Process);
     let index_cloned = index.clone();
