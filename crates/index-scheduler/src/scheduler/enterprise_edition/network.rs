@@ -24,6 +24,7 @@ use meilisearch_types::tasks::network::{ExportMode, ExportShard, NetworkTopology
 use meilisearch_types::tasks::{KindWithContent, Status, Task};
 use roaring::RoaringBitmap;
 
+use crate::error::{HeedResultExt, MilliResultExt};
 use crate::scheduler::create_batch::Batch;
 use crate::scheduler::process_batch::ProcessBatchInfo;
 use crate::scheduler::process_export::{ExportContext, ExportOptions, TargetInstance};
@@ -192,7 +193,7 @@ impl IndexScheduler {
         let agent =
             http_client::ureq::Agent::new_with_config(config, self.scheduler.ip_policy.clone());
 
-        let scheduler_rtxn = self.env.read_txn()?;
+        let scheduler_rtxn = self.env.read_txn().scheduler_context()?;
 
         let features = self.features();
 
@@ -290,9 +291,7 @@ impl IndexScheduler {
         self.index_mapper.try_for_each_index::<(), (), UserIndex>(
             &scheduler_rtxn,
             |index_uid, index| -> crate::Result<()> {
-                let err = |err| Error::from_milli(err, Some(index_uid.uid().to_string()));
-
-                let mut index_wtxn = index.write_txn()?;
+                let mut index_wtxn = index.write_txn().index_context(index_uid)?;
 
                 progress.update_progress(
                     VariableNameStep::<processing::network::ExportIndex>::new(
@@ -305,8 +304,7 @@ impl IndexScheduler {
 
                 let shard_docids = index.shard_docids();
                 let ShardBalancingOutcome { unsharded, new_shards, existing_shards } = shard_docids
-                    .rebalance_shards(index.documents_ids(&index_wtxn)?, &mut index_wtxn, &new_shards)
-                    .map_err(err)?;
+                    .rebalance_shards(index.documents_ids(&index_wtxn).index_context(index_uid)?, &mut index_wtxn, &new_shards).index_context(index_uid)?;
 
                 // if we have unsharded documents or new shards, we need to reshard
                 let (mut new_shard_docids, resharded) = balance_shards(
@@ -316,8 +314,7 @@ impl IndexScheduler {
                     unsharded,
                     new_shards,
                     existing_shards,
-                )
-                .map_err(err)?;
+                ).index_context(index_uid)?;
 
                 for (remote_name, remote, export_shards) in remotes.clone() {
                     let mut documents_to_move = RoaringBitmap::new();
@@ -327,8 +324,7 @@ impl IndexScheduler {
                             export_shard.name,
                             &index_wtxn,
                             &shard_docids,
-                        )
-                        .map_err(err)?;
+                        ).index_context(index_uid)?;
 
                         match export_shard.mode {
                             ExportMode::ReshardedOnly => documents_to_move |= &*docids & &resharded,
@@ -372,7 +368,7 @@ impl IndexScheduler {
                     }
                 }
 
-                index_wtxn.commit()?;
+                index_wtxn.commit().index_context(index_uid)?;
 
                 Ok(())
             },
@@ -396,7 +392,7 @@ impl IndexScheduler {
         let mut deleted_documents = 0;
         let mut indexer_alloc = Bump::new();
 
-        let scheduler_rtxn = self.env.read_txn()?;
+        let scheduler_rtxn = self.env.read_txn().scheduler_context()?;
 
         let index_count = self.index_mapper.index_count::<UserIndex>(&scheduler_rtxn)?;
         let mut index_index = 0;
@@ -405,16 +401,13 @@ impl IndexScheduler {
             &scheduler_rtxn,
             |index_uid, index| -> crate::Result<()> {
                 indexer_alloc.reset();
-                let mut index_wtxn = index.write_txn()?;
-
-                let err = |err| Error::from_milli(err, Some(index_uid.uid().to_string()));
+                let mut index_wtxn = index.write_txn().index_context(index_uid)?;
 
                 let embedders = index
                     .embedding_configs()
                     .embedding_configs(&index_wtxn)
-                    .map_err(milli::Error::from)
-                    .map_err(err)?;
-                let embedders = self.embedders(index_uid.uid().to_string(), embedders)?;
+                    .index_context(index_uid)?;
+                let embedders = self.embedders(index_uid, embedders)?;
 
                 let shard_docids = index.shard_docids();
 
@@ -433,7 +426,7 @@ impl IndexScheduler {
                 let mut documents_to_delete = RoaringBitmap::new();
                 for shard in removed_shards.clone() {
                     let Some(shard_docids) =
-                        shard_docids.docids(&index_wtxn, shard).map_err(err)?
+                        shard_docids.docids(&index_wtxn, shard).index_context(index_uid)?
                     else {
                         continue;
                     };
@@ -450,17 +443,17 @@ impl IndexScheduler {
                     progress,
                     must_stop_processing,
                 )
-                .map_err(err)?;
+                .index_context(index_uid)?;
 
                 // update stats
-                let mut mapper_wtxn = self.env.write_txn()?;
-                let stats =
-                    crate::index_mapper::IndexStats::new(index, &index_wtxn).map_err(err)?;
+                let mut mapper_wtxn = self.env.write_txn().scheduler_context()?;
+                let stats = crate::index_mapper::IndexStats::new(index, &index_wtxn)
+                    .index_context(index_uid)?;
                 self.index_mapper.store_stats_of(&mut mapper_wtxn, index_uid, &stats)?;
 
-                index_wtxn.commit()?;
+                index_wtxn.commit().index_context(index_uid)?;
                 // update stats after committing changes to index
-                mapper_wtxn.commit()?;
+                mapper_wtxn.commit().scheduler_context()?;
 
                 Ok(())
             },

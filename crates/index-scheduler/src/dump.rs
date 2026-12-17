@@ -13,6 +13,7 @@ use meilisearch_types::tasks::{Kind, KindWithContent, Status, Task};
 use roaring::RoaringBitmap;
 use uuid::Uuid;
 
+use crate::error::{HeedResultExt, IoErrorExt};
 use crate::scheduler::ModifiedTasks;
 use crate::{utils, Error, IndexScheduler, Result};
 
@@ -34,7 +35,7 @@ pub struct Dump<'a> {
 impl<'a> Dump<'a> {
     pub(crate) fn new(index_scheduler: &'a mut IndexScheduler) -> Result<Self> {
         // While loading a dump no one should be able to access the scheduler thus I can block everything.
-        let wtxn = index_scheduler.env.write_txn()?;
+        let wtxn = index_scheduler.env.write_txn().scheduler_context()?;
 
         Ok(Dump {
             index_scheduler,
@@ -52,7 +53,12 @@ impl<'a> Dump<'a> {
     /// Register a new batch coming from a dump in the scheduler.
     /// By taking a mutable ref we're pretty sure no one will ever import a dump while actix is running.
     pub fn register_dumped_batch(&mut self, batch: Batch) -> Result<()> {
-        self.index_scheduler.queue.batches.all_batches.put(&mut self.wtxn, &batch.uid, &batch)?;
+        self.index_scheduler
+            .queue
+            .batches
+            .all_batches
+            .put(&mut self.wtxn, &batch.uid, &batch)
+            .scheduler_context()?;
         if let Some(enqueued_at) = batch.enqueued_at {
             utils::insert_task_datetime(
                 &mut self.wtxn,
@@ -124,7 +130,12 @@ impl<'a> Dump<'a> {
                         Error::from_milli(milli::InternalError::SerdeJson(e).into(), None)
                     })?;
                 }
-                let file = writer.into_inner().map_err(|e| e.into_error())?;
+                let file = writer.into_inner().map_err(|e| {
+                    let (err, file) = e.into_parts();
+
+                    let path = file.get_ref().persist_path();
+                    err.path_context(path, "registering dumped tasks")
+                })?;
                 file.persist()?;
 
                 Some(uuid)
@@ -249,7 +260,12 @@ impl<'a> Dump<'a> {
             },
         };
 
-        self.index_scheduler.queue.tasks.all_tasks.put(&mut self.wtxn, &task.uid, &task)?;
+        self.index_scheduler
+            .queue
+            .tasks
+            .all_tasks
+            .put(&mut self.wtxn, &task.uid, &task)
+            .scheduler_context()?;
         if let Some(batch_id) = task.batch_uid {
             self.batch_to_task_mapping.entry(batch_id).or_default().insert(task.uid);
         }
@@ -303,15 +319,20 @@ impl<'a> Dump<'a> {
     /// Commit all the changes and exit the importing dump state
     pub fn finish(mut self) -> Result<()> {
         for (batch_id, task_ids) in self.batch_to_task_mapping {
-            self.index_scheduler.queue.batch_to_tasks_mapping.put(
-                &mut self.wtxn,
-                &batch_id,
-                &task_ids,
-            )?;
+            self.index_scheduler
+                .queue
+                .batch_to_tasks_mapping
+                .put(&mut self.wtxn, &batch_id, &task_ids)
+                .scheduler_context()?;
         }
 
         for (index, bitmap) in self.indexes {
-            self.index_scheduler.queue.tasks.index_tasks.put(&mut self.wtxn, &index, &bitmap)?;
+            self.index_scheduler
+                .queue
+                .tasks
+                .index_tasks
+                .put(&mut self.wtxn, &index, &bitmap)
+                .scheduler_context()?;
         }
         for (status, bitmap) in self.statuses {
             self.index_scheduler.queue.tasks.put_status(&mut self.wtxn, status, &bitmap)?;
@@ -321,7 +342,12 @@ impl<'a> Dump<'a> {
         }
 
         for (index, bitmap) in self.batch_indexes {
-            self.index_scheduler.queue.batches.index_tasks.put(&mut self.wtxn, &index, &bitmap)?;
+            self.index_scheduler
+                .queue
+                .batches
+                .index_tasks
+                .put(&mut self.wtxn, &index, &bitmap)
+                .scheduler_context()?;
         }
         for (status, bitmap) in self.batch_statuses {
             self.index_scheduler.queue.batches.put_status(&mut self.wtxn, status, &bitmap)?;
@@ -330,7 +356,7 @@ impl<'a> Dump<'a> {
             self.index_scheduler.queue.batches.put_kind(&mut self.wtxn, kind, &bitmap)?;
         }
 
-        self.wtxn.commit()?;
+        self.wtxn.commit().scheduler_context()?;
 
         self.index_scheduler.scheduler.waker.send(ModifiedTasks::StartProcessing).unwrap();
 

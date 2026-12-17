@@ -10,6 +10,7 @@ use actix_web::web::Data;
 use actix_web::{HttpRequest, HttpResponse};
 use deserr::actix_web::AwebJson;
 use futures::TryStreamExt;
+use index_scheduler::error::HeedResultExt;
 use index_scheduler::{IndexScheduler, Query, RoFeatures};
 use itertools::{EitherOrBoth, Itertools};
 use meilisearch_auth::AuthFilter;
@@ -309,7 +310,7 @@ async fn patch_network_without_origin(
         tokio::task::spawn_blocking({
             let merged_network = merged_network.clone();
             move || {
-                let wtxn = index_scheduler.env.write_txn()?;
+                let wtxn = index_scheduler.env.write_txn().scheduler_context()?;
                 index_scheduler.put_network(wtxn, merged_network)
             }
         })

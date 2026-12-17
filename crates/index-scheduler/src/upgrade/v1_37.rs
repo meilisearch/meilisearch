@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::v1_30;
+use crate::error::HeedResultExt;
 use crate::Result;
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
@@ -99,9 +100,10 @@ fn set_network<'e>(
     wtxn: &mut RwTxn<'e>,
     network: &Network,
 ) -> Result<()> {
-    let network_db =
-        dbo.create_database::<Str, SerdeJson<Network>>(wtxn, Some(db_name::EXPERIMENTAL_FEATURES))?;
+    let network_db = dbo
+        .create_database::<Str, SerdeJson<Network>>(wtxn, Some(db_name::EXPERIMENTAL_FEATURES))
+        .scheduler_context()?;
 
-    network_db.put(wtxn, db_keys::NETWORK, network)?;
+    network_db.put(wtxn, db_keys::NETWORK, network).scheduler_context()?;
     Ok(())
 }

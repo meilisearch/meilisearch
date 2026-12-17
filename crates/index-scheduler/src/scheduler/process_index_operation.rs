@@ -6,7 +6,7 @@ use bumpalo::Bump;
 use meilisearch_types::dynamic_search_rules::{DynamicSearchRule, RuleUid};
 use meilisearch_types::error::Code;
 use meilisearch_types::heed::RwTxn;
-use meilisearch_types::index_uid::DsrIndex;
+use meilisearch_types::index_uid::{AnyIndex, DsrIndex};
 use meilisearch_types::milli::documents::PrimaryKey;
 use meilisearch_types::milli::dynamic_search_rules::{
     fields as dsr_fields, DynamicSearchRulesView,
@@ -28,6 +28,7 @@ use meilisearch_types::Index;
 use roaring::RoaringBitmap;
 
 use super::create_batch::{DocumentOperation, IndexOperation};
+use crate::error::{HeedResultExt, IoResultExt, MilliResultExt as _};
 use crate::filter::parse_local_index_filter;
 use crate::processing::{
     DocumentDeletionProgress, DocumentEditionProgress, DocumentOperationProgress, SettingsProgress,
@@ -94,15 +95,19 @@ impl IndexScheduler {
                         DocumentOperation::Replace { content_file: content_uuid, .. }
                         | DocumentOperation::Update { content_file: content_uuid, .. } => {
                             let content_file = self.queue.file_store.get_update(*content_uuid)?;
-                            let mmap = unsafe { memmap2::Mmap::map(&content_file)? };
+                            let mmap = unsafe {
+                                memmap2::Mmap::map(&content_file)
+                                    .task_update_context(*content_uuid, "Mmapping content file")?
+                            };
                             content_files.push(mmap);
                         }
                         _ => (),
                     }
                 }
 
-                let rtxn = index.read_txn()?;
-                let db_fields_ids_map = index.fields_ids_map(&rtxn)?;
+                let index_uid = AnyIndex::new(&index_uid);
+                let rtxn = index.read_txn().index_context(index_uid)?;
+                let db_fields_ids_map = index.fields_ids_map(&rtxn).index_context(index_uid)?;
                 let mut new_fields_ids_map = db_fields_ids_map.clone();
 
                 let mut content_files_iter = content_files.iter();
@@ -110,21 +115,21 @@ impl IndexScheduler {
                 let embedders = index
                     .embedding_configs()
                     .embedding_configs(index_wtxn)
-                    .map_err(|e| Error::from_milli(e.into(), Some(index_uid.clone())))?;
-                let embedders = self.embedders(index_uid.clone(), embedders)?;
+                    .index_context(index_uid)?;
+                let embedders = self.embedders(index_uid, embedders)?;
                 for operation in operations {
                     match operation {
                         DocumentOperation::Replace { content_file: _, on_missing_document } => {
                             let mmap = content_files_iter.next().unwrap();
                             indexer
                                 .replace_documents(mmap, on_missing_document)
-                                .map_err(|e| Error::from_milli(e, Some(index_uid.clone())))?;
+                                .index_context(index_uid)?;
                         }
                         DocumentOperation::Update { content_file: _, on_missing_document } => {
                             let mmap = content_files_iter.next().unwrap();
                             indexer
                                 .update_documents(mmap, on_missing_document)
-                                .map_err(|e| Error::from_milli(e, Some(index_uid.clone())))?;
+                                .index_context(index_uid)?;
                         }
                         DocumentOperation::Delete(document_ids) => {
                             let document_ids: bumpalo::collections::vec::Vec<_> = document_ids
@@ -137,16 +142,14 @@ impl IndexScheduler {
                         DocumentOperation::DeleteByFilter { filter } => {
                             let filter = parse_local_index_filter(
                                 &filter,
-                                Some(index_uid.as_str()),
+                                Some(index_uid.uid()),
                                 self.features(),
                                 Code::InvalidDocumentFilter,
                             )?;
                             if let Some(filter) = filter {
                                 let candidates = filter
                                     .evaluate(index_wtxn, index, &db_fields_ids_map)
-                                    .map_err(|err| {
-                                        Error::from_milli(err, Some(index_uid.clone()))
-                                    })?;
+                                    .index_context(index_uid)?;
                                 indexer.delete_documents_by_internal_ids(candidates);
                             }
                         }
@@ -168,7 +171,7 @@ impl IndexScheduler {
                         progress.clone(),
                         shards.as_ref(),
                     )
-                    .map_err(|e| Error::from_milli(e, Some(index_uid.clone())))?;
+                    .index_context(index_uid)?;
 
                 progress.update_progress(DocumentOperationProgress::ReadingPayloadStats);
                 let mut candidates_count = 0;
@@ -229,14 +232,14 @@ impl IndexScheduler {
                             &embedder_stats,
                             indexer_config.embedder_failure_modes(),
                         )
-                        .map_err(|e| Error::from_milli(e, Some(index_uid.clone())))?,
+                        .index_context(index_uid)?,
                     );
 
                     let addition = DocumentAdditionResult {
                         indexed_documents: candidates_count,
                         number_of_documents: index
                             .number_of_documents(index_wtxn)
-                            .map_err(|err| Error::from_milli(err, Some(index_uid.clone())))?,
+                            .index_context(index_uid)?,
                     };
 
                     tracing::info!(indexing_result = ?addition, processed_in = ?started_processing_at.elapsed(), "document indexing done");
@@ -245,6 +248,7 @@ impl IndexScheduler {
                 Ok((tasks, congestion))
             }
             IndexOperation::DocumentEdition { index_uid, mut task } => {
+                let index_uid = AnyIndex::new(&index_uid);
                 progress.update_progress(DocumentEditionProgress::RetrievingConfig);
 
                 let (filter, code) = if let KindWithContent::DocumentEdition {
@@ -264,7 +268,7 @@ impl IndexScheduler {
                     .and_then(|f| {
                         parse_local_index_filter(
                             f,
-                            Some(index_uid.as_str()),
+                            Some(index_uid.uid()),
                             self.features(),
                             Code::InvalidDocumentFilter,
                         )
@@ -273,12 +277,13 @@ impl IndexScheduler {
                     .transpose()?
                 {
                     Some(filter) => {
-                        let db_fields_ids_map = index.fields_ids_map(index_wtxn)?;
+                        let db_fields_ids_map =
+                            index.fields_ids_map(index_wtxn).index_context(index_uid)?;
                         filter
                             .evaluate(index_wtxn, index, &db_fields_ids_map)
-                            .map_err(|err| Error::from_milli(err, Some(index_uid.clone())))?
+                            .index_context(index_uid)?
                     }
-                    None => index.documents_ids(index_wtxn)?,
+                    None => index.documents_ids(index_wtxn).index_context(index_uid)?,
                 };
 
                 let (original_filter, context, function) = if let Some(Details::DocumentEdition {
@@ -307,15 +312,14 @@ impl IndexScheduler {
                     return Ok((vec![task], None));
                 }
 
-                let rtxn = index.read_txn()?;
-                let db_fields_ids_map = index.fields_ids_map(&rtxn)?;
+                let rtxn = index.read_txn().index_context(index_uid)?;
+                let db_fields_ids_map = index.fields_ids_map(&rtxn).index_context(index_uid)?;
                 let mut new_fields_ids_map = db_fields_ids_map.clone();
                 // candidates not empty => index not empty => a primary key is set
-                let primary_key = index.primary_key(&rtxn)?.unwrap();
+                let primary_key = index.primary_key(&rtxn).index_context(index_uid)?.unwrap();
 
-                let primary_key =
-                    PrimaryKey::new_or_insert(primary_key, &mut new_fields_ids_map)
-                        .map_err(|err| Error::from_milli(err.into(), Some(index_uid.clone())))?;
+                let primary_key = PrimaryKey::new_or_insert(primary_key, &mut new_fields_ids_map)
+                    .index_context(index_uid)?;
 
                 let result_count = Ok((candidates.len(), candidates.len())) as Result<_>;
 
@@ -328,17 +332,13 @@ impl IndexScheduler {
                     progress.update_progress(DocumentEditionProgress::ComputingDocumentChanges);
                     let indexer = UpdateByFunction::new(candidates, context.clone(), code.clone());
                     let document_changes = pool
-                        .install(|| {
-                            indexer
-                                .into_changes(&primary_key)
-                                .map_err(|err| Error::from_milli(err, Some(index_uid.clone())))
-                        })
+                        .install(|| indexer.into_changes(&primary_key).index_context(index_uid))
                         .unwrap()?;
                     let embedders = index
                         .embedding_configs()
                         .embedding_configs(index_wtxn)
-                        .map_err(|err| Error::from_milli(err.into(), Some(index_uid.clone())))?;
-                    let embedders = self.embedders(index_uid.clone(), embedders)?;
+                        .index_context(index_uid)?;
+                    let embedders = self.embedders(index_uid, embedders)?;
 
                     progress.update_progress(DocumentEditionProgress::Indexing);
                     congestion = Some(
@@ -358,14 +358,14 @@ impl IndexScheduler {
                             &embedder_stats,
                             indexer_config.embedder_failure_modes(),
                         )
-                        .map_err(|err| Error::from_milli(err, Some(index_uid.clone())))?,
+                        .index_context(index_uid)?,
                     );
 
                     let addition = DocumentAdditionResult {
                         indexed_documents: candidates_count,
                         number_of_documents: index
                             .number_of_documents(index_wtxn)
-                            .map_err(|err| Error::from_milli(err, Some(index_uid.clone())))?,
+                            .index_context(index_uid)?,
                     };
 
                     tracing::info!(indexing_result = ?addition, processed_in = ?started_processing_at.elapsed(), "document indexing done");
@@ -400,6 +400,7 @@ impl IndexScheduler {
             IndexOperation::DocumentDeletion { mut tasks, index_uid } => {
                 progress.update_progress(DocumentDeletionProgress::RetrievingConfig);
 
+                let index_uid = AnyIndex::new(&index_uid);
                 let mut to_delete = RoaringBitmap::new();
                 let external_documents_ids = index.external_documents_ids();
 
@@ -410,7 +411,10 @@ impl IndexScheduler {
                     match &task.kind {
                         KindWithContent::DocumentDeletion { index_uid: _, documents_ids } => {
                             for id in documents_ids {
-                                if let Some(id) = external_documents_ids.get(index_wtxn, id)? {
+                                if let Some(id) = external_documents_ids
+                                    .get(index_wtxn, id)
+                                    .index_context(index_uid)?
+                                {
                                     to_delete.insert(id);
                                 }
                             }
@@ -420,11 +424,11 @@ impl IndexScheduler {
                                 deleted_documents: Some(will_be_removed),
                             });
                         }
-                        KindWithContent::DocumentDeletionByFilter { index_uid, filter_expr } => {
+                        KindWithContent::DocumentDeletionByFilter { index_uid: _, filter_expr } => {
                             let before = to_delete.len();
                             let filter = match parse_local_index_filter(
                                 filter_expr,
-                                Some(index_uid.as_str()),
+                                Some(index_uid.uid()),
                                 self.features(),
                                 Code::InvalidDocumentFilter,
                             ) {
@@ -437,10 +441,11 @@ impl IndexScheduler {
                                 }
                             };
                             if let Some(filter) = filter {
-                                let db_fields_ids_map = index.fields_ids_map(index_wtxn)?;
+                                let db_fields_ids_map =
+                                    index.fields_ids_map(index_wtxn).index_context(index_uid)?;
                                 let candidates = filter
                                     .evaluate(index_wtxn, index, &db_fields_ids_map)
-                                    .map_err(|err| Error::from_milli(err, Some(index_uid.clone())));
+                                    .index_context(index_uid);
                                 match candidates {
                                     Ok(candidates) => to_delete |= candidates,
                                     Err(err) => {
@@ -469,16 +474,15 @@ impl IndexScheduler {
                     return Ok((tasks, None));
                 }
 
-                let rtxn = index.read_txn()?;
-                let db_fields_ids_map = index.fields_ids_map(&rtxn)?;
+                let rtxn = index.read_txn().index_context(index_uid)?;
+                let db_fields_ids_map = index.fields_ids_map(&rtxn).index_context(index_uid)?;
                 let mut new_fields_ids_map = db_fields_ids_map.clone();
 
                 // to_delete not empty => index not empty => primary key set
-                let primary_key = index.primary_key(&rtxn)?.unwrap();
+                let primary_key = index.primary_key(&rtxn).index_context(index_uid)?.unwrap();
 
-                let primary_key =
-                    PrimaryKey::new_or_insert(primary_key, &mut new_fields_ids_map)
-                        .map_err(|err| Error::from_milli(err.into(), Some(index_uid.clone())))?;
+                let primary_key = PrimaryKey::new_or_insert(primary_key, &mut new_fields_ids_map)
+                    .index_context(index_uid)?;
 
                 let mut congestion = None;
                 if !tasks.iter().all(|res| res.error.is_some()) {
@@ -493,8 +497,8 @@ impl IndexScheduler {
                     let embedders = index
                         .embedding_configs()
                         .embedding_configs(index_wtxn)
-                        .map_err(|err| Error::from_milli(err.into(), Some(index_uid.clone())))?;
-                    let embedders = self.embedders(index_uid.clone(), embedders)?;
+                        .index_context(index_uid)?;
+                    let embedders = self.embedders(index_uid, embedders)?;
 
                     progress.update_progress(DocumentDeletionProgress::Indexing);
                     congestion = Some(
@@ -514,14 +518,14 @@ impl IndexScheduler {
                             &embedder_stats,
                             indexer_config.embedder_failure_modes(),
                         )
-                        .map_err(|err| Error::from_milli(err, Some(index_uid.clone())))?,
+                        .index_context(index_uid)?,
                     );
 
                     let addition = DocumentAdditionResult {
                         indexed_documents: candidates_count,
                         number_of_documents: index
                             .number_of_documents(index_wtxn)
-                            .map_err(|err| Error::from_milli(err, Some(index_uid.clone())))?,
+                            .index_context(index_uid)?,
                     };
 
                     tracing::info!(indexing_result = ?addition, processed_in = ?started_processing_at.elapsed(), "document indexing done");
@@ -680,14 +684,13 @@ impl IndexScheduler {
         progress: &Progress,
     ) -> Result<(Vec<Task>, Option<ChannelCongestion>)> {
         let indexer_alloc = Bump::new();
-        let from_milli = |err| Error::from_milli(err, Some(DsrIndex::dsr_uid().to_owned()));
         let started_processing_at = std::time::Instant::now();
 
         progress.update_progress(DocumentOperationProgress::RetrievingConfig);
         let must_stop_processing = self.scheduler.must_stop_processing.clone();
 
-        let rtxn = index.read_txn()?;
-        let db_fields_ids_map = index.fields_ids_map(&rtxn)?;
+        let rtxn = index.read_txn().index_context(DsrIndex)?;
+        let db_fields_ids_map = index.fields_ids_map(&rtxn).index_context(DsrIndex)?;
         let mut new_fields_ids_map = db_fields_ids_map.clone();
 
         // 1. local enum
@@ -707,7 +710,7 @@ impl IndexScheduler {
                     let last_payload = dsr_payloads
                         .remove(rule_id)
                         .map(Ok)
-                        .unwrap_or_else(|| {
+                        .unwrap_or_else(|| -> Result<_, milli::Error> {
                             let existing_rule = view
                                 .get(rule_id)?
                                 .map(|rule| {
@@ -720,7 +723,7 @@ impl IndexScheduler {
                                 .unwrap_or_else(|| DynamicSearchRule::new(rule_id.clone()));
                             Ok(DsrPayload::Replace(existing_rule))
                         })
-                        .map_err(from_milli)?;
+                        .index_context(DsrIndex)?;
                     let mut existing_rule = match last_payload {
                         DsrPayload::Replace(dynamic_search_rule) => dynamic_search_rule,
                         DsrPayload::Delete => DynamicSearchRule::new(rule_id.clone()),
@@ -793,7 +796,7 @@ impl IndexScheduler {
                 // no sharding for the DSR index: DSR rules are fully replicated on all remotes
                 None,
             )
-            .map_err(from_milli)?;
+            .index_context(DsrIndex)?;
 
         progress.update_progress(DocumentOperationProgress::ReadingPayloadStats);
         let mut candidates_count = 0;
@@ -825,12 +828,14 @@ impl IndexScheduler {
                     &embedder_stats,
                     indexer_config.embedder_failure_modes(),
                 )
-                .map_err(from_milli)?,
+                .index_context(DsrIndex)?,
             );
 
             let addition = DocumentAdditionResult {
                 indexed_documents: candidates_count,
-                number_of_documents: index.number_of_documents(index_wtxn).map_err(from_milli)?,
+                number_of_documents: index
+                    .number_of_documents(index_wtxn)
+                    .index_context(DsrIndex)?,
             };
 
             tracing::info!(indexing_result = ?addition, processed_in = ?started_processing_at.elapsed(), "DSR update done");

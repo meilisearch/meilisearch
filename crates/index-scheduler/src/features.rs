@@ -6,7 +6,7 @@ use meilisearch_types::heed::{Database, DatabaseOpener, RwTxn, WithoutTls};
 use meilisearch_types::network::route::Status;
 use meilisearch_types::network::{Network, RemoteAvailability};
 
-use crate::error::FeatureNotEnabledError;
+use crate::error::{FeatureNotEnabledError, HeedResultExt};
 use crate::Result;
 
 /// The number of database used by features
@@ -241,7 +241,7 @@ impl<'e> FeatureData<'e> {
     }
 
     pub(crate) fn used_size(&self, rtxn: &meilisearch_types::heed::RoTxn) -> Result<u64> {
-        Ok(self.persisted.stat(rtxn)?.non_free_page_size() as u64)
+        Ok(self.persisted.stat(rtxn).scheduler_context()?.non_free_page_size() as u64)
     }
 
     pub fn new(
@@ -250,10 +250,12 @@ impl<'e> FeatureData<'e> {
         instance_features: InstanceTogglableFeatures,
     ) -> Result<Self> {
         let runtime_features_db =
-            dbo.create_database(wtxn, Some(db_name::EXPERIMENTAL_FEATURES))?;
+            dbo.create_database(wtxn, Some(db_name::EXPERIMENTAL_FEATURES)).scheduler_context()?;
 
-        let persisted_features: RuntimeTogglableFeatures =
-            runtime_features_db.get(wtxn, db_keys::EXPERIMENTAL_FEATURES)?.unwrap_or_default();
+        let persisted_features: RuntimeTogglableFeatures = runtime_features_db
+            .get(wtxn, db_keys::EXPERIMENTAL_FEATURES)
+            .scheduler_context()?
+            .unwrap_or_default();
         let InstanceTogglableFeatures {
             metrics,
             logs_route,
@@ -273,7 +275,8 @@ impl<'e> FeatureData<'e> {
 
         // Once this is stabilized, network should be stored along with webhooks in index-scheduler's persisted database
         let network_db = runtime_features_db.remap_data_type::<SerdeJson<Network>>();
-        let network: Network = network_db.get(wtxn, db_keys::NETWORK)?.unwrap_or_default();
+        let network: Network =
+            network_db.get(wtxn, db_keys::NETWORK).scheduler_context()?.unwrap_or_default();
 
         Ok(Self {
             persisted: runtime_features_db,
@@ -288,8 +291,10 @@ impl<'e> FeatureData<'e> {
         mut wtxn: RwTxn,
         features: RuntimeTogglableFeatures,
     ) -> Result<()> {
-        self.persisted.put(&mut wtxn, db_keys::EXPERIMENTAL_FEATURES, &features)?;
-        wtxn.commit()?;
+        self.persisted
+            .put(&mut wtxn, db_keys::EXPERIMENTAL_FEATURES, &features)
+            .scheduler_context()?;
+        wtxn.commit().scheduler_context()?;
 
         // safe to unwrap, the lock will only fail if:
         // 1. requested by the same thread concurrently -> it is called and released in methods that don't call each other
@@ -311,12 +316,11 @@ impl<'e> FeatureData<'e> {
     }
 
     pub fn put_network(&self, mut wtxn: RwTxn, new_network: Network) -> Result<()> {
-        self.persisted.remap_data_type::<SerdeJson<Network>>().put(
-            &mut wtxn,
-            db_keys::NETWORK,
-            &new_network,
-        )?;
-        wtxn.commit()?;
+        self.persisted
+            .remap_data_type::<SerdeJson<Network>>()
+            .put(&mut wtxn, db_keys::NETWORK, &new_network)
+            .scheduler_context()?;
+        wtxn.commit().scheduler_context()?;
 
         let mut network = self.network.write().unwrap();
         *network = new_network;
