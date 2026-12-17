@@ -25,7 +25,7 @@ members = [
 ]
 
 [workspace.package]
-version = "1.60.1"
+version = "1.60.2"
 authors = [
     "Quentin de Quelen <quentin@dequelen.me>",
     "Clément Renault <clement@meilisearch.com>",
