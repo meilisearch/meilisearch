@@ -262,9 +262,9 @@ fn stream_tarball_into_pipe(
         path.pop();
         path.join(UPDATE_FILES_DIR_NAME)
     };
-    tarball.append_dir(&update_files_dir, &src_update_files_dir).move_path_context(
+    tarball.append_dir(update_files_dir, &src_update_files_dir).move_path_context(
         &src_update_files_dir,
-        &update_files_dir,
+        update_files_dir,
         "appending update file directory to snapshot archive",
     )?;
 

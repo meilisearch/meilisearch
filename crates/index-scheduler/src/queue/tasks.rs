@@ -131,7 +131,7 @@ impl<'e> TaskQueue<'e> {
     }
 
     pub(crate) fn get_task(&self, rtxn: &RoTxn, task_id: TaskId) -> Result<Option<Task>> {
-        Ok(self.all_tasks.get(rtxn, &task_id).scheduler_context()?)
+        self.all_tasks.get(rtxn, &task_id).scheduler_context()
     }
 
     /// Update the inverted task indexes and write the new value of the task.
@@ -275,7 +275,7 @@ impl<'e> TaskQueue<'e> {
         status: Status,
         bitmap: &RoaringBitmap,
     ) -> Result<()> {
-        Ok(self.status.put(wtxn, &status, bitmap).scheduler_context()?)
+        self.status.put(wtxn, &status, bitmap).scheduler_context()
     }
 
     pub(crate) fn update_status(
@@ -301,7 +301,7 @@ impl<'e> TaskQueue<'e> {
         kind: Kind,
         bitmap: &RoaringBitmap,
     ) -> Result<()> {
-        Ok(self.kind.put(wtxn, &kind, bitmap).scheduler_context()?)
+        self.kind.put(wtxn, &kind, bitmap).scheduler_context()
     }
 
     pub(crate) fn update_kind(

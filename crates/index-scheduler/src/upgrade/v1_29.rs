@@ -45,5 +45,5 @@ pub fn get_network(dbo: &DatabaseOpener<WithoutTls>, wtxn: &RwTxn) -> Result<Opt
         return Ok(None);
     };
 
-    Ok(network_db.get(wtxn, db_keys::NETWORK).scheduler_context()?)
+    network_db.get(wtxn, db_keys::NETWORK).scheduler_context()
 }

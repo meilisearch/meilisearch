@@ -131,7 +131,7 @@ impl IndexScheduler {
             let total_documents = self.export_one_index(target, options, ctx)?;
 
             output.insert(
-                IndexUidPattern::new_unchecked(uid.uid().to_owned()),
+                IndexUidPattern::new_unchecked(uid.uid()),
                 DetailsExportIndexSettings {
                     settings: (*export_settings).clone(),
                     matched_documents: Some(total_documents),

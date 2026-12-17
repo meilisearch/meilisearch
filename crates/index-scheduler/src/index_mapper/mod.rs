@@ -532,7 +532,7 @@ impl<'e> IndexMapper<'e> {
 
     pub fn index_uuid<'a>(&self, rtxn: &RoTxn, name: impl IndexUid<'a>) -> Result<Option<Uuid>> {
         let name = name.uid();
-        Ok(self.index_mapping.get(rtxn, name).scheduler_context()?)
+        self.index_mapping.get(rtxn, name).scheduler_context()
     }
 
     pub fn rollback_index<'a>(
@@ -766,7 +766,7 @@ impl<'a> IndexUid<'a> for AnyIndex<'a> {
     }
 
     fn count(db: Database<Str, UuidCodec>, rtxn: &RoTxn) -> Result<u64> {
-        Ok(db.len(rtxn).scheduler_context()?)
+        db.len(rtxn).scheduler_context()
     }
 }
 

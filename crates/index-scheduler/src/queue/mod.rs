@@ -411,9 +411,7 @@ impl<'e> Queue<'e> {
                 .iter(rtxn)
                 .scheduler_context()?
                 .map(|res| {
-                    Ok(res
-                        .map(|(name, bitmap)| (name.to_string(), bitmap.len()))
-                        .scheduler_context()?)
+                    res.map(|(name, bitmap)| (name.to_string(), bitmap.len())).scheduler_context()
                 })
                 .collect::<Result<BTreeMap<String, u64>>>()?,
         );

@@ -695,7 +695,7 @@ impl IndexScheduler {
 
     /// Return the real database size (i.e.: The size **with** the free pages)
     pub fn size(&self) -> Result<u64> {
-        Ok(self.env.real_disk_size().scheduler_context()?)
+        self.env.real_disk_size().scheduler_context()
     }
 
     /// Return the maximum possible database size
