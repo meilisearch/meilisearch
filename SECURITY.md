@@ -28,7 +28,7 @@ This information will help us triage your report more quickly.
 
 Please check that the vulnerability has not already been reported: https://github.com/meilisearch/meilisearch/issues?q=is%3Aissue+label%3Asecurity
 
-You will receive a response from us within 72 hours. If the issue is confirmed, we will release a patch as soon as possible depending on complexity.
+We take every security report seriously and will review it as quickly as we can. If we confirm the vulnerability, we will work on a patch and release it as soon as possible, depending on its severity.
 
 ## Preferred languages
 
