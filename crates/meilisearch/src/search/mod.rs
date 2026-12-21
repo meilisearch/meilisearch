@@ -3,7 +3,7 @@ use std::cmp::min;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ops::Not as _;
 use std::str::FromStr;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Instant;
 
 use deserr::Deserr;
@@ -27,9 +27,9 @@ use meilisearch_types::milli::search::steps::{FacetDistributionStep, RetrieveInd
 use meilisearch_types::milli::vector::parsed_vectors::ExplicitVectors;
 use meilisearch_types::milli::vector::Embedder;
 use meilisearch_types::milli::{
-    filtered_matching_patterns, filtered_universe, make_document, AttributePatterns,
-    AttributeState, Deadline, DocumentId, Error, FacetValueHit, IndexFilter, InternalError,
-    MetadataBuilder, OrderBy, PatternMatch, SearchForFacetValues, UserError,
+    fetch_from_env_or, filtered_matching_patterns, filtered_universe, make_document,
+    AttributePatterns, AttributeState, Deadline, DocumentId, Error, FacetValueHit, IndexFilter,
+    InternalError, MetadataBuilder, OrderBy, PatternMatch, SearchForFacetValues, UserError,
 };
 use meilisearch_types::settings::DEFAULT_PAGINATION_MAX_TOTAL_HITS;
 use meilisearch_types::{milli, Document};
@@ -68,6 +68,11 @@ pub const DEFAULT_HIGHLIGHT_PRE_TAG: fn() -> String = || "<em>".to_string();
 pub const DEFAULT_HIGHLIGHT_POST_TAG: fn() -> String = || "</em>".to_string();
 pub const DEFAULT_SEMANTIC_RATIO: fn() -> SemanticRatio = || SemanticRatio(0.5);
 pub const INCLUDE_METADATA_HEADER: &str = "Meili-Include-Metadata";
+
+static MAX_CROP_MARKER_LEN: LazyLock<usize> =
+    LazyLock::new(|| fetch_from_env_or("MEILI_EXPERIMENTAL_MAX_CROP_MARKER_LEN", 100));
+static MAX_HIGHLIGHT_TAG_LEN: LazyLock<usize> =
+    LazyLock::new(|| fetch_from_env_or("MEILI_EXPERIMENTAL_MAX_HIGHLIGHT_TAG_LEN", 100));
 
 /// Configuration for [personalized search](https://www.meilisearch.com/docs/learn/personalization/making_personalized_search_queries) results.
 ///
@@ -1695,6 +1700,7 @@ pub fn prepare_search<'t>(
     if query.media.is_some() {
         features.check_multimodal("passing `media` in a search query")?;
     }
+    check_format_limits(query)?;
     let mut search = index.search(rtxn, index_uid, fields_ids_map, before_search, progress);
     search.deadline(deadline.clone());
     if let Some(ranking_score_threshold) = query.ranking_score_threshold {
@@ -1820,6 +1826,62 @@ pub fn prepare_search<'t>(
     }
 
     Ok((search, is_finite_pagination, max_total_hits, offset))
+}
+
+fn check_format_limits(query: &SearchQuery) -> Result<(), ResponseError> {
+    let SearchQuery {
+        q: _,
+        offset: _,
+        limit: _,
+        page: _,
+        hits_per_page: _,
+        attributes_to_retrieve: _,
+        attributes_to_crop: _,
+        crop_length: _,
+        crop_marker,
+        attributes_to_highlight: _,
+        highlight_pre_tag,
+        highlight_post_tag,
+        show_matches_position: _,
+        filter: _,
+        sort: _,
+        distinct: _,
+        facets: _,
+        matching_strategy: _,
+        attributes_to_search_on: _,
+        ranking_score_threshold: _,
+        locales: _,
+        hybrid: _,
+        vector: _,
+        retrieve_vectors: _,
+        media: _,
+        personalize: _,
+        use_network: _,
+        show_ranking_score: _,
+        show_ranking_score_details: _,
+        show_performance_details: _,
+        inline_rule: _,
+    } = query;
+
+    if crop_marker.len() > *MAX_CROP_MARKER_LEN {
+        let msg = format!("`cropMarker` is longer than the allowed maximum length. Expected up to {} bytes, got {}",
+            *MAX_CROP_MARKER_LEN, crop_marker.len());
+        return Err(ResponseError::from_msg(msg, Code::InvalidSearchCropMarker));
+    }
+
+    if highlight_pre_tag.len() > *MAX_HIGHLIGHT_TAG_LEN {
+        let msg = format!("`highlightPreTag` is longer than the allowed maximum length. Expected up to {} bytes, got {}",
+            *MAX_HIGHLIGHT_TAG_LEN, highlight_pre_tag.len());
+        return Err(ResponseError::from_msg(msg, Code::InvalidSearchHighlightPreTag));
+    }
+
+    if highlight_post_tag.len() > *MAX_HIGHLIGHT_TAG_LEN {
+        let msg = format!("`highlightPostTag` is longer than the allowed maximum length. Expected up to {} bytes, got {}",
+            *MAX_HIGHLIGHT_TAG_LEN, highlight_post_tag.len());
+        return Err(ResponseError::from_msg(msg, Code::InvalidSearchHighlightPostTag));
+    }
+
+    Ok(())
 }
 
 pub struct SearchParams {
