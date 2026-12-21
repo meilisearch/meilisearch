@@ -1,11 +1,9 @@
 use std::collections::BTreeMap;
-use std::env::VarError;
 use std::path::Path;
-use std::str::FromStr;
 use std::time::Duration;
 
 use meilisearch_types::heed::{EnvClosingEvent, EnvFlags, EnvOpenOptions};
-use meilisearch_types::milli::{CreateOrOpen, Index, Result};
+use meilisearch_types::milli::{fetch_from_env_or, CreateOrOpen, Index, Result};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -319,13 +317,7 @@ fn create_or_open_index(
     // You can find more details about this experimental
     // environment variable on the following GitHub discussion:
     // <https://github.com/orgs/meilisearch/discussions/806>
-    let max_readers = match std::env::var("MEILI_EXPERIMENTAL_INDEX_MAX_READERS") {
-        Ok(value) => u32::from_str(&value).unwrap(),
-        Err(VarError::NotPresent) => 1024,
-        Err(VarError::NotUnicode(value)) => panic!(
-            "Invalid unicode for the `MEILI_EXPERIMENTAL_INDEX_MAX_READERS` env var: {value:?}"
-        ),
-    };
+    let max_readers = fetch_from_env_or("MEILI_EXPERIMENTAL_INDEX_MAX_READERS", 1024);
     options.max_readers(max_readers);
     if enable_mdb_writemap {
         unsafe { options.flags(EnvFlags::WRITE_MAP) };
