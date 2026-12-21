@@ -17,6 +17,7 @@ use meilisearch_types::tasks::{
 use roaring::RoaringBitmap;
 use time::OffsetDateTime;
 
+use crate::error::HeedResultExt;
 use crate::milli::progress::EmbedderStats;
 use crate::{Error, Result, Task, TaskId, BEI128};
 
@@ -241,9 +242,9 @@ pub(crate) fn insert_task_datetime(
     task_id: TaskId,
 ) -> Result<()> {
     let timestamp = time.unix_timestamp_nanos();
-    let mut task_ids = database.get(wtxn, &timestamp)?.unwrap_or_default();
+    let mut task_ids = database.get(wtxn, &timestamp).scheduler_context()?.unwrap_or_default();
     task_ids.insert(task_id);
-    database.put(wtxn, &timestamp, &task_ids)?;
+    database.put(wtxn, &timestamp, &task_ids).scheduler_context()?;
     Ok(())
 }
 
@@ -254,12 +255,12 @@ pub(crate) fn remove_task_datetime(
     task_id: TaskId,
 ) -> Result<()> {
     let timestamp = time.unix_timestamp_nanos();
-    if let Some(mut existing) = database.get(wtxn, &timestamp)? {
+    if let Some(mut existing) = database.get(wtxn, &timestamp).scheduler_context()? {
         existing.remove(task_id);
         if existing.is_empty() {
-            database.delete(wtxn, &timestamp)?;
+            database.delete(wtxn, &timestamp).scheduler_context()?;
         } else {
-            database.put(wtxn, &timestamp, &existing)?;
+            database.put(wtxn, &timestamp, &existing).scheduler_context()?;
         }
     }
 
@@ -274,16 +275,16 @@ pub(crate) fn remove_n_tasks_datetime_earlier_than(
     task_id: TaskId,
 ) -> Result<()> {
     let earlier_than = earlier_than.unix_timestamp_nanos();
-    let mut iter = database.rev_range_mut(wtxn, &(..earlier_than))?;
-    while let Some((current, mut existing)) = iter.next().transpose()? {
+    let mut iter = database.rev_range_mut(wtxn, &(..earlier_than)).scheduler_context()?;
+    while let Some((current, mut existing)) = iter.next().transpose().scheduler_context()? {
         count -= existing.remove(task_id) as usize;
 
         if existing.is_empty() {
             // safety: We don't keep references to the database
-            unsafe { iter.del_current()? };
+            unsafe { iter.del_current().scheduler_context()? };
         } else {
             // safety: We don't keep references to the database
-            unsafe { iter.put_current(&current, &existing)? };
+            unsafe { iter.put_current(&current, &existing).scheduler_context()? };
         }
         if count == 0 {
             break;
@@ -309,9 +310,9 @@ pub(crate) fn keep_ids_within_datetimes(
     let mut collected_ids = RoaringBitmap::new();
     let start = map_bound(start, |b| b.unix_timestamp_nanos());
     let end = map_bound(end, |b| b.unix_timestamp_nanos());
-    let iter = database.range(rtxn, &(start, end))?;
+    let iter = database.range(rtxn, &(start, end)).scheduler_context()?;
     for r in iter {
-        let (_timestamp, ids) = r?;
+        let (_timestamp, ids) = r.scheduler_context()?;
         collected_ids |= ids;
     }
     *ids &= collected_ids;

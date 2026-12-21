@@ -14,6 +14,7 @@ use meilisearch_types::tasks::{Details, KindWithContent, Status, Task};
 use time::macros::format_description;
 use time::OffsetDateTime;
 
+use crate::error::{HeedResultExt, IoResultExt, MilliErrorExt as _, MilliResultExt};
 use crate::processing::{
     AtomicBatchStep, AtomicDocumentStep, AtomicTaskStep, DumpCreationProgress,
 };
@@ -43,14 +44,14 @@ impl IndexScheduler {
         }
         dump_keys.flush()?;
 
-        let rtxn = self.env.read_txn()?;
+        let rtxn = self.read_txn()?;
 
         // 2. dump the chat completion settings
         // TODO should I skip the export if the chat completion has been disabled?
         progress.update_progress(DumpCreationProgress::DumpTheChatCompletionSettings);
         let mut dump_chat_completion_settings = dump.create_chat_completions_settings()?;
-        for result in self.chat_settings.iter(&rtxn)? {
-            let (name, chat_settings) = result?;
+        for result in self.chat_settings.iter(&rtxn).scheduler_context()? {
+            let (name, chat_settings) = result.scheduler_context()?;
             dump_chat_completion_settings.push_settings(name, &chat_settings)?;
         }
 
@@ -59,15 +60,15 @@ impl IndexScheduler {
         let mut dump_tasks = dump.create_tasks_queue()?;
 
         let (atomic, update_task_progress) =
-            AtomicTaskStep::new(self.queue.tasks.all_tasks.len(&rtxn)? as u32);
+            AtomicTaskStep::new(self.queue.tasks.all_tasks.len(&rtxn).scheduler_context()? as u32);
         progress.update_progress(update_task_progress);
 
-        for ret in self.queue.tasks.all_tasks.iter(&rtxn)? {
+        for ret in self.queue.tasks.all_tasks.iter(&rtxn).scheduler_context()? {
             if self.scheduler.must_stop_processing.get() {
                 return Err(Error::AbortedTask);
             }
 
-            let (_, mut t) = ret?;
+            let (_, mut t) = ret.scheduler_context()?;
             let status = t.status;
             let content_file = t.content_uuid();
 
@@ -114,16 +115,17 @@ impl IndexScheduler {
         progress.update_progress(DumpCreationProgress::DumpTheBatches);
         let mut dump_batches = dump.create_batches_queue()?;
 
-        let (atomic_batch_progress, update_batch_progress) =
-            AtomicBatchStep::new(self.queue.batches.all_batches.len(&rtxn)? as u32);
+        let (atomic_batch_progress, update_batch_progress) = AtomicBatchStep::new(
+            self.queue.batches.all_batches.len(&rtxn).scheduler_context()? as u32,
+        );
         progress.update_progress(update_batch_progress);
 
-        for ret in self.queue.batches.all_batches.iter(&rtxn)? {
+        for ret in self.queue.batches.all_batches.iter(&rtxn).scheduler_context()? {
             if self.scheduler.must_stop_processing.get() {
                 return Err(Error::AbortedTask);
             }
 
-            let (_, mut b) = ret?;
+            let (_, mut b) = ret.scheduler_context()?;
             // In the case we're dumping ourselves we want to be marked as finished
             // to not loop over ourselves indefinitely.
             if b.uid == task.uid {
@@ -157,37 +159,35 @@ impl IndexScheduler {
                 ));
                 count += 1;
 
-                let from_milli = |err| Error::from_milli(err, Some(uid.uid().to_string()));
-
-                let rtxn = index.read_txn()?;
+                let rtxn = index.read_txn().index_context(uid)?;
                 let metadata = IndexMetadata {
                     uid: uid.uid().to_owned(),
-                    primary_key: index.primary_key(&rtxn)?.map(String::from),
-                    created_at: index.created_at(&rtxn).map_err(from_milli)?,
-                    updated_at: index.updated_at(&rtxn).map_err(from_milli)?,
+                    primary_key: index.primary_key(&rtxn).index_context(uid)?.map(String::from),
+                    created_at: index.created_at(&rtxn).index_context(uid)?,
+                    updated_at: index.updated_at(&rtxn).index_context(uid)?,
                 };
                 let mut index_dumper = dump.create_index(uid.uid(), &metadata)?;
 
-                let fields_ids_map = index.fields_ids_map(&rtxn)?;
+                let fields_ids_map = index.fields_ids_map(&rtxn).index_context(uid)?;
                 let all_fields: Vec<_> = fields_ids_map.iter().map(|(id, _)| id).collect();
 
-                let nb_documents = index.number_of_documents(&rtxn).map_err(from_milli)? as u32;
+                let nb_documents = index.number_of_documents(&rtxn).index_context(uid)? as u32;
                 let (atomic, update_document_progress) = AtomicDocumentStep::new(nb_documents);
                 progress.update_progress(update_document_progress);
-                let documents = index.all_documents(&rtxn).map_err(from_milli)?;
+                let documents = index.all_documents(&rtxn).index_context(uid)?;
                 // 5.1. Dump the documents
                 for ret in documents {
                     if self.scheduler.must_stop_processing.get() {
                         return Err(Error::AbortedTask);
                     }
 
-                    let (id, doc) = ret.map_err(from_milli)?;
+                    let (id, doc) = ret.index_context(uid)?;
 
                     let mut document = milli::obkv_to_json(&all_fields, &fields_ids_map, doc)
-                        .map_err(from_milli)?;
+                        .index_context(uid)?;
 
                     'inject_vectors: {
-                        let embeddings = index.embeddings(&rtxn, id).map_err(from_milli)?;
+                        let embeddings = index.embeddings(&rtxn, id).index_context(uid)?;
 
                         if embeddings.is_empty() {
                             break 'inject_vectors;
@@ -217,7 +217,7 @@ impl IndexScheduler {
                                     value: vectors.clone(),
                                 });
 
-                            return Err(from_milli(user_err));
+                            return Err(user_err.index_context(uid));
                         };
 
                         for (
@@ -251,7 +251,7 @@ impl IndexScheduler {
                     &rtxn,
                     meilisearch_types::settings::SecretPolicy::RevealSecrets,
                 )
-                .map_err(from_milli)?;
+                .index_context(uid)?;
                 index_dumper.settings(&settings)?;
                 Ok(())
             },
@@ -278,7 +278,7 @@ impl IndexScheduler {
         }
         progress.update_progress(DumpCreationProgress::CompressTheDump);
         let path = self.scheduler.dumps_path.join(format!("{}.dump", dump_uid));
-        let file = File::create(path)?;
+        let file = File::create(&path).path_context(&path, "creating the dump")?;
         dump.persist_to(BufWriter::new(file))?;
 
         // if we reached this step we can tell the scheduler we succeeded to dump ourselves.

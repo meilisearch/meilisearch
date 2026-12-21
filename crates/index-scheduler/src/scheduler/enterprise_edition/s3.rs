@@ -9,6 +9,7 @@ use meilisearch_types::milli;
 use meilisearch_types::milli::progress::Progress;
 use meilisearch_types::tasks::{Status, Task};
 
+use crate::error::{HeedContext, HeedResultExt, IoErrorExt, IoResultExt, MilliErrorExt};
 use crate::{Error, IndexScheduler, Result};
 
 impl IndexScheduler {
@@ -128,7 +129,8 @@ impl IndexScheduler {
             base_path.file_name().and_then(OsStr::to_str).unwrap_or("data.ms").to_string()
         };
 
-        let (reader, writer) = std::io::pipe()?;
+        let (reader, writer) =
+            std::io::pipe().other_context("opening pipe while creating snapshot")?;
         let ip_policy = self.scheduler.ip_policy.clone();
 
         let uploader_task = tokio::spawn(async move {
@@ -231,15 +233,19 @@ fn stream_tarball_into_pipe(
 
     // 1. Snapshot the version file
     tarball
-        .append_path_with_name(&index_scheduler.scheduler.version_file_path, VERSION_FILE_NAME)?;
+        .append_path_with_name(&index_scheduler.scheduler.version_file_path, VERSION_FILE_NAME)
+        .path_context(
+            &index_scheduler.scheduler.version_file_path,
+            "adding VERSION to snapshot archive",
+        )?;
 
     // 2. Snapshot the index scheduler LMDB env
     progress.update_progress(SnapshotCreationProgress::SnapshotTheIndexScheduler);
     let path = Path::new("tasks").join("data.mdb");
-    append_env_copy_to_tarball(&mut tarball, path, &index_scheduler.env)?;
+    append_env_copy_to_tarball(&mut tarball, path, &index_scheduler.env, HeedContext::Scheduler)?;
 
     // 2.3 Create a read transaction on the index-scheduler
-    let rtxn = index_scheduler.env.read_txn()?;
+    let rtxn = index_scheduler.env.read_txn().scheduler_context()?;
 
     // 2.4 Create the update files directory
     //     And only copy the update files of the enqueued tasks
@@ -256,7 +262,11 @@ fn stream_tarball_into_pipe(
         path.pop();
         path.join(UPDATE_FILES_DIR_NAME)
     };
-    tarball.append_dir(update_files_dir, src_update_files_dir)?;
+    tarball.append_dir(update_files_dir, &src_update_files_dir).move_path_context(
+        &src_update_files_dir,
+        update_files_dir,
+        "appending update file directory to snapshot archive",
+    )?;
 
     for task_id in enqueued {
         let task = index_scheduler
@@ -273,9 +283,12 @@ fn stream_tarball_into_pipe(
             use std::fs::File;
 
             let src = index_scheduler.queue.file_store.update_path(content_uuid);
-            let mut update_file = File::open(src)?;
+            let mut update_file =
+                File::open(&src).task_update_context(content_uuid, "opening update file")?;
             let path = update_files_dir.join(content_uuid.to_string());
-            tarball.append_file(path, &mut update_file)?;
+            tarball
+                .append_file(&path, &mut update_file)
+                .task_update_context(content_uuid, "adding update file to snapshot")?;
         }
         atomic.fetch_add(1, Ordering::Relaxed);
     }
@@ -296,17 +309,14 @@ fn stream_tarball_into_pipe(
         ));
 
         let uuid = index_scheduler.index_mapper.index_uuid(&rtxn, name)?.ok_or_else(|| {
-            Error::from_milli(
-                milli::InternalError::DatabaseMissingEntry { db_name: "index_mapping", key: None }
-                    .into(),
-                Some(name.uid().to_string()),
-            )
+            milli::InternalError::DatabaseMissingEntry { db_name: "index_mapping", key: None }
+                .index_context(name)
         })?;
 
         let path = indexes_dir.join(uuid.to_string()).join("data.mdb");
         let index = index_scheduler.index_mapper.index(&rtxn, name)?;
         tracing::trace!("Appending index file for {name} in {}", path.display(), name = name.uid(),);
-        append_index_to_tarball(&mut tarball, path, &index)?;
+        append_index_to_tarball(&mut tarball, path, &index, name)?;
     }
 
     drop(rtxn);
@@ -314,13 +324,19 @@ fn stream_tarball_into_pipe(
     // 4. Snapshot the auth LMDB env
     progress.update_progress(SnapshotCreationProgress::SnapshotTheApiKeys);
     let path = Path::new("auth").join("data.mdb");
-    append_env_copy_to_tarball(&mut tarball, path, &index_scheduler.scheduler.auth_env)?;
+    append_env_copy_to_tarball(
+        &mut tarball,
+        path,
+        &index_scheduler.scheduler.auth_env,
+        HeedContext::Auth,
+    )?;
 
-    let mut gzencoder = tarball.into_inner()?;
-    gzencoder.flush()?;
-    gzencoder.try_finish()?;
-    let mut writer = gzencoder.finish()?;
-    writer.flush()?;
+    let mut gzencoder =
+        tarball.into_inner().other_context("finishing writing S3 snapshot archive")?;
+    gzencoder.flush().other_context("flushing S3 snapshot archive")?;
+    gzencoder.try_finish().other_context("finishing S3 snapshot output stream")?;
+    let mut writer = gzencoder.finish().other_context("finishing encoding S3 snapshot")?;
+    writer.flush().other_context("flushing pipe write end")?;
 
     Result::<_, Error>::Ok(())
 }
@@ -329,6 +345,7 @@ fn append_index_to_tarball<W, P>(
     tarball: &mut tar::Builder<W>,
     path: P,
     index: &meilisearch_types::milli::Index,
+    name: AnyIndex<'_>,
 ) -> Result<(), Error>
 where
     W: std::io::Write,
@@ -336,22 +353,28 @@ where
 {
     use std::io::{Seek as _, SeekFrom};
 
+    let path = path.as_ref();
+
     // lock the environment for writing to avoid concurrent writing to the file.
     //
     // previous versions of this code would not do this, and DB corruptions would happen when
     // tasks were enqueued concurrently to the index scheduler copy.
-    let wtxn = index.write_txn()?;
-    let mut env_file = index.try_clone_inner_file()?;
-    let cursor = env_file.stream_position()?;
+    let wtxn = index.write_txn().index_context(name)?;
+    let mut env_file = index.try_clone_inner_file().index_context(name)?;
+    let cursor = env_file
+        .stream_position()
+        .path_context(path, "getting current cursor in index env file")?;
 
     // Note: A previous snapshot operation may have left the cursor
     //       at the end of the file so we need to seek to the start.
-    env_file.seek(SeekFrom::Start(0))?;
+    env_file.seek(SeekFrom::Start(0)).path_context(path, "rewinding index env file")?;
 
-    tarball.append_file(path, &mut env_file)?;
+    tarball
+        .append_file(path, &mut env_file)
+        .path_context(path, "appending to S3 snapshot archive")?;
 
     // restore previous seek position
-    env_file.seek(SeekFrom::Start(cursor))?;
+    env_file.seek(SeekFrom::Start(cursor)).path_context(path, "rewinding index env file")?;
 
     // release lock on env
     wtxn.abort();
@@ -363,21 +386,26 @@ fn append_env_copy_to_tarball<W, P, T: 'static>(
     tarball: &mut tar::Builder<W>,
     path: P,
     env: &Env<T>,
+    context: HeedContext,
 ) -> Result<(), Error>
 where
     W: std::io::Write,
     P: AsRef<std::path::Path>,
 {
+    let path = path.as_ref();
     use std::io::{Seek, Write};
 
-    let mut temp_file = tempfile::tempfile()?;
+    let mut temp_file = tempfile::tempfile().other_context("getting a temporary env file")?;
 
-    env.copy_to_file(&mut temp_file, meilisearch_types::heed::CompactionOption::Disabled)?;
+    env.copy_to_file(&mut temp_file, meilisearch_types::heed::CompactionOption::Disabled)
+        .map_err(|error| crate::Error::Heed { context, error })?;
 
-    temp_file.flush()?;
-    temp_file.seek(std::io::SeekFrom::Start(0))?;
+    temp_file.flush().other_context("flushing temporary env file")?;
+    temp_file.seek(std::io::SeekFrom::Start(0)).other_context("rewinding temporary env file")?;
 
-    tarball.append_file(path, &mut temp_file)?;
+    tarball
+        .append_file(path, &mut temp_file)
+        .path_context(path, "appending temporary env file to S3 snapshot archive")?;
 
     Ok(())
 }
@@ -413,7 +441,8 @@ async fn multipart_stream_to_s3(
     use tokio::task::JoinHandle;
 
     let reader = OwnedFd::from(reader);
-    let reader = tokio::net::unix::pipe::Receiver::from_owned_fd(reader)?;
+    let reader = tokio::net::unix::pipe::Receiver::from_owned_fd(reader)
+        .other_context("opening read end of the pipe during S3 snapshot creation")?;
     let s3_snapshot_prefix = PathBuf::from(s3_snapshot_prefix);
     let url =
         s3_bucket_url.parse().map_err(BucketError::ParseError).map_err(Error::S3BucketError)?;
@@ -512,7 +541,10 @@ async fn multipart_stream_to_s3(
         // we can continue and send the buffer/part
         while buffer.len() < s3_multipart_part_size as usize {
             // Wait for the pipe to be readable
-            reader.readable().await?;
+            reader
+                .readable()
+                .await
+                .other_context("awaiting read end of the pipe during S3 snapshot creation")?;
 
             // Make sure the multipart buffer is limited to the defined multipart size
             let remaining = s3_multipart_part_size as usize - buffer.len();
@@ -524,7 +556,7 @@ async fn multipart_stream_to_s3(
                 Ok(_) => continue,
                 // The readiness event is a false positive.
                 Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => continue,
-                Err(e) => return Err(e.into()),
+                Err(e) => return Err(e.other_context("reading pipe during S3 snapshot creation")),
             }
         }
 

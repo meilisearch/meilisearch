@@ -748,7 +748,7 @@ pub(crate) async fn legacy_search(
                 _ => ResponseError::from(err),
             })?;
         let (index_uid, query, _) = query.into_inner_preprocessed().into_index_query_federation();
-        let search_kind = search_kind(&query, &index_scheduler, index_uid.to_string(), &index)?;
+        let search_kind = search_kind(&query, &index_scheduler, index_uid.as_str(), &index)?;
         let retrieve_vector = RetrieveVectors::new(query.retrieve_vectors);
 
         let progress_clone = progress.clone();
@@ -987,7 +987,7 @@ pub async fn legacy_search_with_post(
 pub fn search_kind(
     query: &SearchQuery,
     index_scheduler: &IndexScheduler,
-    index_uid: String,
+    index_uid: &str,
     index: &milli::Index,
 ) -> Result<SearchKind, ResponseError> {
     let is_placeholder_query =

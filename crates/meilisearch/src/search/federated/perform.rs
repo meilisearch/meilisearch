@@ -1455,7 +1455,7 @@ impl SearchByIndex {
             // use an immediately invoked lambda to capture the result without returning from the function
             let res: Result<(), ResponseError> = (|| {
                 let search_kind =
-                    search_kind(&query, &params.index_scheduler, index_uid.to_string(), &index)?;
+                    search_kind(&query, &params.index_scheduler, index_uid.as_str(), &index)?;
 
                 let canonicalization_kind = match (&search_kind, &query.q) {
                     (SearchKind::SemanticOnly { .. }, _) => {

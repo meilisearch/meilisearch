@@ -20,6 +20,7 @@ use async_openai::types::{
 use async_openai::Client;
 use bumpalo::Bump;
 use futures::StreamExt;
+use index_scheduler::error::{HeedResultExt, MilliResultExt};
 use index_scheduler::filter::parse_local_index_filter;
 use index_scheduler::{IndexScheduler, RoFeatures};
 use meilisearch_auth::{AuthController, IndexSearchRules};
@@ -29,7 +30,7 @@ use meilisearch_types::features::{
     ChatCompletionSource as DbChatCompletionSource, SystemRole,
 };
 use meilisearch_types::heed::RoTxn;
-use meilisearch_types::index_uid::IndexUid;
+use meilisearch_types::index_uid::{IndexUid, UserIndex};
 use meilisearch_types::keys::actions;
 use meilisearch_types::milli::index::ChatConfig;
 use meilisearch_types::milli::progress::Progress;
@@ -255,9 +256,9 @@ fn setup_search_tool(
         }
         let search_rules = filters.get_index_search_rules(name.uid());
 
-        let rtxn = index.read_txn()?;
-        let fields_ids_map = index.fields_ids_map(&rtxn)?;
-        let chat_config = index.chat_config(&rtxn)?;
+        let rtxn = index.read_txn().index_context(name)?;
+        let fields_ids_map = index.fields_ids_map(&rtxn).index_context(name)?;
+        let chat_config = index.chat_config(&rtxn).index_context(name)?;
         let index_description = chat_config.description;
         let _ = writeln!(
             &mut function_description,
@@ -272,7 +273,7 @@ fn setup_search_tool(
             &fields_ids_map,
             10,
             search_rules,
-            name.uid(),
+            name,
         )
         .unwrap(); // TODO do not unwrap
         let _ = writeln!(
@@ -401,8 +402,7 @@ async fn process_search_request(
     let ChatConfig { description: _, prompt: _, search_parameters } = index.chat_config(&rtxn)?;
     let query = SearchQuery { q, filter: None, ..SearchQuery::from(search_parameters) };
 
-    let search_kind =
-        search_kind(&query, index_scheduler.get_ref(), index_uid.to_string(), &index)?;
+    let search_kind = search_kind(&query, index_scheduler.get_ref(), index_uid.as_str(), &index)?;
 
     progress.update_progress(TotalProcessingTimeStep::Process);
     let index_cloned = index.clone();
@@ -1003,31 +1003,32 @@ fn format_facet_distributions(
     fields_ids_map: &FieldsIdsMap,
     max_values_per_facet: usize,
     search_rules: Option<IndexSearchRules>,
-    index_uid: &str,
+    index_uid: UserIndex<'_>,
 ) -> index_scheduler::Result<String> {
     // TODO: use the progress from the chat completion when we have it
     let progress = Progress::quiet();
     let features = index_scheduler.features();
-    let from_milli = |err| index_scheduler::Error::from_milli(err, Some(index_uid.to_string()));
     let universe = 'filter: {
-        let Some(search_rules) = search_rules else { break 'filter index.documents_ids(rtxn)? };
+        let Some(search_rules) = search_rules else {
+            break 'filter index.documents_ids(rtxn).index_context(index_uid)?;
+        };
         let Some(filter) = search_rules.filter else {
-            break 'filter index.documents_ids(rtxn)?;
+            break 'filter index.documents_ids(rtxn).index_context(index_uid)?;
         };
 
         // TODO: should we support foreign filters from the search rules?
         let Some(filter) = parse_local_index_filter(
             &filter,
-            Some(index_uid),
+            Some(index_uid.uid()),
             features,
             Code::InvalidSearchFilter,
         )?
         else {
-            break 'filter index.documents_ids(rtxn)?;
+            break 'filter index.documents_ids(rtxn).index_context(index_uid)?;
         };
-        filter.evaluate(rtxn, index, fields_ids_map).map_err(from_milli)?
+        filter.evaluate(rtxn, index, fields_ids_map).index_context(index_uid)?
     };
-    let rules = index.filterable_attributes_rules(rtxn)?;
+    let rules = index.filterable_attributes_rules(rtxn).index_context(index_uid)?;
     let filterable_attributes = fields_ids_map
         .names()
         .filter(|name| rules.iter().any(|rule| matches!(rule.match_str(name), PatternMatch::Match)))
@@ -1038,7 +1039,7 @@ fn format_facet_distributions(
         .candidates(universe)
         .facets(filterable_attributes)
         .execute(&progress)
-        .map_err(from_milli)?;
+        .index_context(index_uid)?;
 
     let mut output = String::new();
     for (facet_name, entries) in facets_distribution {

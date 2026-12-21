@@ -22,6 +22,7 @@ use tempfile::{PersistError, TempPath};
 use time::OffsetDateTime;
 
 use super::create_batch::Batch;
+use crate::error::{HeedResultExt, IoErrorExt, IoResultExt, MilliResultExt};
 use crate::processing::{
     AtomicBatchStep, AtomicTaskStep, CreateIndexProgress, DeleteIndexProgress, FinalizingIndexStep,
     IndexCompaction, InnerSwappingTwoIndexes, SwappingTheIndexes, TaskCancelationProgress,
@@ -77,7 +78,7 @@ impl IndexScheduler {
                         unreachable!()
                     };
 
-                let rtxn = self.env.read_txn()?;
+                let rtxn = self.read_txn()?;
                 let mut canceled_tasks = self.cancel_matched_tasks(
                     &rtxn,
                     task.uid,
@@ -156,15 +157,16 @@ impl IndexScheduler {
 
                 let index = if must_create_index {
                     // create the index if it doesn't already exist
-                    let wtxn = self.env.write_txn()?;
+                    let wtxn = self.env.write_txn().scheduler_context()?;
                     self.index_mapper.create_index(wtxn, index_uid, None, network.shards())?
                 } else {
-                    let rtxn = self.env.read_txn()?;
+                    let rtxn = self.read_txn()?;
                     self.index_mapper.index(&rtxn, index_uid)?
                 };
 
-                let mut index_wtxn = index.write_txn()?;
-                let index_version = index.get_version(&index_wtxn)?.unwrap_or((1, 12, 0));
+                let mut index_wtxn = index.write_txn().index_context(index_uid)?;
+                let index_version =
+                    index.get_version(&index_wtxn).index_context(index_uid)?.unwrap_or((1, 12, 0));
                 let package_version = (VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH);
                 if index_version != package_version {
                     return Err(Error::IndexVersionMismatch {
@@ -180,7 +182,8 @@ impl IndexScheduler {
 
                 self.scheduler.waker.send(ModifiedTasks::Some { ids }).unwrap();
 
-                let pre_commit_dabases_sizes = index.database_sizes(&index_wtxn)?;
+                let pre_commit_dabases_sizes =
+                    index.database_sizes(&index_wtxn).index_context(index_uid)?;
                 let (tasks, congestion) = self.apply_index_operation(
                     &mut index_wtxn,
                     &index,
@@ -195,7 +198,7 @@ impl IndexScheduler {
                     let span = tracing::trace_span!(target: "indexing::scheduler", "commit");
                     let _entered = span.enter();
 
-                    index_wtxn.commit()?;
+                    index_wtxn.commit().index_context(index_uid)?;
                 }
 
                 // if the update processed successfully, we're going to store the new
@@ -205,13 +208,14 @@ impl IndexScheduler {
                 let mut post_commit_dabases_sizes = None;
                 let res = || -> Result<()> {
                     progress.update_progress(FinalizingIndexStep::ComputingStats);
-                    let index_rtxn = index.read_txn()?;
+                    let index_rtxn = index.read_txn().index_context(index_uid)?;
                     let stats = crate::index_mapper::IndexStats::new(&index, &index_rtxn)
-                        .map_err(|e| Error::from_milli(e, Some(index_uid.uid().to_string())))?;
-                    let mut wtxn = self.env.write_txn()?;
+                        .index_context(index_uid)?;
+                    let mut wtxn = self.env.write_txn().scheduler_context()?;
                     self.index_mapper.store_stats_of(&mut wtxn, index_uid, &stats)?;
-                    post_commit_dabases_sizes = Some(index.database_sizes(&index_rtxn)?);
-                    wtxn.commit()?;
+                    post_commit_dabases_sizes =
+                        Some(index.database_sizes(&index_rtxn).index_context(index_uid)?);
+                    wtxn.commit().scheduler_context()?;
                     Ok(())
                 }();
 
@@ -238,7 +242,7 @@ impl IndexScheduler {
                 progress.update_progress(CreateIndexProgress::CreatingTheIndex);
                 let index_uid = UserIndex::try_from_uid(&index_name)?;
 
-                let wtxn = self.env.write_txn()?;
+                let wtxn = self.env.write_txn().scheduler_context()?;
                 if self.index_mapper.exists(&wtxn, index_uid)? {
                     return Err(Error::IndexAlreadyExists(index_name));
                 }
@@ -263,21 +267,23 @@ impl IndexScheduler {
                 progress.update_progress(UpdateIndexProgress::UpdatingTheIndex);
 
                 // Get the index (renamed or not)
-                let rtxn = self.env.read_txn()?;
+                let rtxn = self.read_txn()?;
                 let index = self.index_mapper.index(&rtxn, index_uid)?;
-                let mut index_wtxn = index.write_txn()?;
+                let mut index_wtxn = index.write_txn().index_context(index_uid)?;
 
                 // Handle rename if new_index_uid is provided
                 let final_index_uid = if let Some(new_uid) = &new_index_uid {
                     let new_uid = UserIndex::try_from_uid(new_uid)?;
                     if new_uid.uid() != index_uid.uid() {
-                        index.set_updated_at(&mut index_wtxn, &OffsetDateTime::now_utc())?;
+                        index
+                            .set_updated_at(&mut index_wtxn, &OffsetDateTime::now_utc())
+                            .index_context(index_uid)?;
 
-                        let mut wtxn = self.env.write_txn()?;
+                        let mut wtxn = self.env.write_txn().scheduler_context()?;
                         self.apply_index_swap(
                             &mut wtxn, &progress, task.uid, index_uid, new_uid, true,
                         )?;
-                        wtxn.commit()?;
+                        wtxn.commit().scheduler_context()?;
 
                         new_uid
                     } else {
@@ -301,12 +307,10 @@ impl IndexScheduler {
                             self.ip_policy(),
                             current_batch.embedder_stats.clone(),
                         )
-                        .map_err(|e| {
-                            Error::from_milli(e, Some(final_index_uid.uid().to_string()))
-                        })?;
+                        .index_context(final_index_uid)?;
                 }
 
-                index_wtxn.commit()?;
+                index_wtxn.commit().index_context(index_uid)?;
                 // drop rtxn before starting a new wtxn on the same db
                 drop(rtxn);
 
@@ -323,14 +327,12 @@ impl IndexScheduler {
                 // this is a non-critical operation. If it fails, we should not fail
                 // the entire batch.
                 let res = || -> Result<()> {
-                    let mut wtxn = self.env.write_txn()?;
-                    let index_rtxn = index.read_txn()?;
-                    let stats =
-                        crate::index_mapper::IndexStats::new(&index, &index_rtxn).map_err(|e| {
-                            Error::from_milli(e, Some(final_index_uid.uid().to_string()))
-                        })?;
+                    let mut wtxn = self.env.write_txn().scheduler_context()?;
+                    let index_rtxn = index.read_txn().index_context(index_uid)?;
+                    let stats = crate::index_mapper::IndexStats::new(&index, &index_rtxn)
+                        .index_context(final_index_uid)?;
                     self.index_mapper.store_stats_of(&mut wtxn, final_index_uid, &stats)?;
-                    wtxn.commit()?;
+                    wtxn.commit().scheduler_context()?;
                     Ok(())
                 }();
 
@@ -367,7 +369,7 @@ impl IndexScheduler {
             Batch::IndexSwap { mut task } => {
                 progress.update_progress(SwappingTheIndexes::EnsuringCorrectnessOfTheSwap);
 
-                let mut wtxn = self.env.write_txn()?;
+                let mut wtxn = self.env.write_txn().scheduler_context()?;
                 let swaps = if let KindWithContent::IndexSwap { swaps } = &task.kind {
                     swaps
                 } else {
@@ -429,7 +431,7 @@ impl IndexScheduler {
                     let rhs = UserIndex::try_from_uid(&swap.indexes.1)?;
                     self.apply_index_swap(&mut wtxn, &progress, task.uid, lhs, rhs, swap.rename)?;
                 }
-                wtxn.commit()?;
+                wtxn.commit().scheduler_context()?;
                 task.status = Status::Succeeded;
                 Ok((vec![task], ProcessBatchInfo::default()))
             }
@@ -440,7 +442,7 @@ impl IndexScheduler {
 
                 let index_uid = UserIndex::try_from_uid(index_uid)?;
 
-                let rtxn = self.env.read_txn()?;
+                let rtxn = self.read_txn()?;
                 let ret = catch_unwind(AssertUnwindSafe(|| {
                     self.apply_compaction(&rtxn, &progress, index_uid)
                 }));
@@ -563,10 +565,10 @@ impl IndexScheduler {
 
                 let settings_congestion = if must_create_index {
                     // create the index if it doesn't already exist
-                    let wtxn = self.env.write_txn()?;
+                    let wtxn = self.env.write_txn().scheduler_context()?;
 
                     index = self.index_mapper.create_index(wtxn, index_uid, None, None)?;
-                    let mut index_wtxn = index.write_txn()?;
+                    let mut index_wtxn = index.write_txn().index_context(index_uid)?;
 
                     let settings_congestion = self.apply_dsr_settings(
                         &mut index_wtxn,
@@ -579,20 +581,21 @@ impl IndexScheduler {
                     // commit the settings change before applying the document change
                     // this is because the document indexer relies on read transactions that will not see
                     // the settings changes.
-                    index_wtxn.commit()?;
+                    index_wtxn.commit().index_context(index_uid)?;
 
                     settings_congestion
                 } else {
-                    let rtxn = self.env.read_txn()?;
+                    let rtxn = self.read_txn()?;
                     index = self.index_mapper.index(&rtxn, index_uid)?;
                     None
                 };
 
                 // write DSR metadata
                 if must_create_index {
-                    let mut index_wtxn = index.write_txn()?;
+                    let mut index_wtxn = index.write_txn().index_context(index_uid)?;
 
-                    let db_fields_ids_map = index.fields_ids_map(&index_wtxn)?;
+                    let db_fields_ids_map =
+                        index.fields_ids_map(&index_wtxn).index_context(index_uid)?;
 
                     milli::dynamic_search_rules::create_metadata(
                         (VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH),
@@ -604,14 +607,15 @@ impl IndexScheduler {
                         &must_stop_processing,
                         self.ip_policy(),
                     )
-                    .map_err(|err| Error::from_milli(err, Some(DsrIndex::dsr_uid().to_string())))?;
+                    .index_context(index_uid)?;
 
-                    index_wtxn.commit()?;
+                    index_wtxn.commit().index_context(index_uid)?;
                 }
 
-                let mut index_wtxn = index.write_txn()?;
+                let mut index_wtxn = index.write_txn().index_context(index_uid)?;
 
-                let index_version = index.get_version(&index_wtxn)?.unwrap_or((1, 12, 0));
+                let index_version =
+                    index.get_version(&index_wtxn).index_context(index_uid)?.unwrap_or((1, 12, 0));
                 let package_version = (VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH);
                 if index_version != package_version {
                     return Err(Error::IndexVersionMismatch {
@@ -627,7 +631,8 @@ impl IndexScheduler {
                     index.clone(),
                 )));
 
-                let pre_commit_dabases_sizes = index.database_sizes(&index_wtxn)?;
+                let pre_commit_dabases_sizes =
+                    index.database_sizes(&index_wtxn).index_context(index_uid)?;
                 let (tasks, update_congestion) = self.apply_dsr_update(
                     &mut index_wtxn,
                     &index,
@@ -642,7 +647,7 @@ impl IndexScheduler {
                     let span = tracing::trace_span!(target: "indexing::scheduler", "commit");
                     let _entered = span.enter();
 
-                    index_wtxn.commit()?;
+                    index_wtxn.commit().index_context(index_uid)?;
                 }
 
                 // if the update processed successfully, we're going to store the new
@@ -652,13 +657,14 @@ impl IndexScheduler {
                 let mut post_commit_dabases_sizes = None;
                 let res = || -> Result<()> {
                     progress.update_progress(FinalizingIndexStep::ComputingStats);
-                    let index_rtxn = index.read_txn()?;
+                    let index_rtxn = index.read_txn().index_context(index_uid)?;
                     let stats = crate::index_mapper::IndexStats::new(&index, &index_rtxn)
-                        .map_err(|e| Error::from_milli(e, Some(index_uid.uid().to_string())))?;
-                    let mut wtxn = self.env.write_txn()?;
+                        .index_context(index_uid)?;
+                    let mut wtxn = self.env.write_txn().scheduler_context()?;
                     self.index_mapper.store_stats_of(&mut wtxn, index_uid, &stats)?;
-                    post_commit_dabases_sizes = Some(index.database_sizes(&index_rtxn)?);
-                    wtxn.commit()?;
+                    post_commit_dabases_sizes =
+                        Some(index.database_sizes(&index_rtxn).index_context(index_uid)?);
+                    wtxn.commit().scheduler_context()?;
                     Ok(())
                 }();
 
@@ -727,10 +733,19 @@ impl IndexScheduler {
 
         progress.update_progress(IndexCompaction::CreateTemporaryFile);
         let src_path = index.path().join("data.mdb");
-        let pre_size = std::fs::metadata(&src_path)?.len();
+        let pre_size = std::fs::metadata(&src_path)
+            .path_context(&src_path, "getting initial size of index during index compaction")?
+            .len();
 
-        let dst_path = TempPath::try_from_path(index.path().join(DATA_MDB_COPY_NAME))?;
-        let file = File::create(&dst_path)?;
+        let dst_path = index.path().join(DATA_MDB_COPY_NAME);
+        let dst_path = TempPath::try_from_path(&dst_path).path_context(
+            &dst_path,
+            "creating a temporary path for destination during index compaction",
+        )?;
+        let file = File::create(&dst_path).path_context(
+            &dst_path,
+            "creating a temporary file for destination during index compaction",
+        )?;
         let mut file = tempfile::NamedTempFile::from_parts(file, dst_path);
 
         // 3. We copy the index data to the temporary file
@@ -739,15 +754,20 @@ impl IndexScheduler {
             Error::Milli { error, index_uid: Some(index_uid.uid().to_string()) }
         })?;
         // ...and reset the file position as specified in the documentation
-        file.seek(SeekFrom::Start(0))?;
+        file.seek(SeekFrom::Start(0))
+            .path_context(file.path(), "rewinding destination file during index compaction")?;
 
         // 4. We replace the index data file with the temporary file
         progress.update_progress(IndexCompaction::PersistTheCompactedIndex);
-        match file.persist(src_path) {
-            Ok(file) => file.sync_all()?,
+        match file.persist(&src_path) {
+            Ok(file) => file
+                .sync_all()
+                .path_context(&src_path, "syncing persisted file during index compaction")?,
             // TODO see if we have a _resource busy_ error and probably handle this by:
             //      1. closing the index, 2. replacing and 3. reopening it
-            Err(PersistError { error, file: _ }) => return Err(Error::IoError(error)),
+            Err(PersistError { error, file: _ }) => {
+                return Err(error.path_context(&src_path, "persisting file during index compaction"))
+            }
         };
 
         // 5. Prepare to close the index
@@ -769,12 +789,12 @@ impl IndexScheduler {
         // this is a non-critical operation. If it fails, we should not fail
         // the entire batch.
         let res = || -> Result<_> {
-            let mut wtxn = self.env.write_txn()?;
-            let index_rtxn = index.read_txn()?;
+            let mut wtxn = self.env.write_txn().scheduler_context()?;
+            let index_rtxn = index.read_txn().index_context(index_uid)?;
             let stats = crate::index_mapper::IndexStats::new(&index, &index_rtxn)
-                .map_err(|e| Error::from_milli(e, Some(index_uid.uid().to_string())))?;
+                .index_context(index_uid)?;
             self.index_mapper.store_stats_of(&mut wtxn, index_uid, &stats)?;
-            wtxn.commit()?;
+            wtxn.commit().scheduler_context()?;
             Ok(stats.database_size)
         }();
 
@@ -836,7 +856,7 @@ impl IndexScheduler {
                     ),
                 })?;
             swap_index_uid_in_task(&mut task, (lhs.uid(), rhs.uid()));
-            self.queue.tasks.all_tasks.put(wtxn, &task_id, &task)?;
+            self.queue.tasks.all_tasks.put(wtxn, &task_id, &task).scheduler_context()?;
             atomic.fetch_add(1, Ordering::Relaxed);
         }
 
@@ -883,12 +903,12 @@ impl IndexScheduler {
             let range = min..=max;
 
             // We iterate over the time database to see which ranges of timestamps need to be removed
-            let iter = db.lazily_decode_data().range(wtxn, &range)?;
+            let iter = db.lazily_decode_data().range(wtxn, &range).scheduler_context()?;
             let mut delete_range_start = None;
             let mut delete_ranges = Vec::new();
             let mut to_put: HashMap<i128, RoaringBitmap> = HashMap::new();
             for i in iter {
-                let (timestamp, data) = i?;
+                let (timestamp, data) = i.scheduler_context()?;
 
                 if let Some(to_remove) = to_remove.remove(&timestamp) {
                     let mut current =
@@ -911,11 +931,11 @@ impl IndexScheduler {
             }
 
             for range in delete_ranges {
-                db.delete_range(wtxn, &range)?;
+                db.delete_range(wtxn, &range).scheduler_context()?;
             }
 
             for (timestamp, data) in to_put {
-                db.put(wtxn, &timestamp, &data)?;
+                db.put(wtxn, &timestamp, &data).scheduler_context()?;
             }
 
             Ok(())
@@ -931,12 +951,12 @@ impl IndexScheduler {
             }
 
             // We iterate over the time database to see which ranges of timestamps need to be removed
-            let iter = db.iter(wtxn)?;
+            let iter = db.iter(wtxn).scheduler_context()?;
             let mut delete_range_start = None;
             let mut delete_ranges = Vec::new();
             let mut to_put: HashMap<i128, RoaringBitmap> = HashMap::new();
             for i in iter {
-                let (timestamp, mut current) = i?;
+                let (timestamp, mut current) = i.scheduler_context()?;
 
                 if !current.is_disjoint(to_remove) {
                     current -= to_remove;
@@ -957,11 +977,11 @@ impl IndexScheduler {
             }
 
             for range in delete_ranges {
-                db.delete_range(wtxn, &range)?;
+                db.delete_range(wtxn, &range).scheduler_context()?;
             }
 
             for (timestamp, data) in to_put {
-                db.put(wtxn, &timestamp, &data)?;
+                db.put(wtxn, &timestamp, &data).scheduler_context()?;
             }
 
             Ok(())
@@ -969,7 +989,7 @@ impl IndexScheduler {
 
         progress.update_progress(TaskDeletionProgress::RetrievingTasks);
 
-        let rtxn = self.env.read_txn()?;
+        let rtxn = self.read_txn()?;
 
         // 1. Remove from this list the tasks that we are not allowed to delete
         let processing_tasks = &self.processing_tasks.read().unwrap().processing.clone();
@@ -999,8 +1019,8 @@ impl IndexScheduler {
         progress.update_progress(task_progress);
 
         for range in consecutive_ranges(&to_delete_tasks) {
-            for task in self.queue.tasks.all_tasks.range(&rtxn, &range)? {
-                let (task_id, task) = task?;
+            for task in self.queue.tasks.all_tasks.range(&rtxn, &range).scheduler_context()? {
+                let (task_id, task) = task.scheduler_context()?;
 
                 affected_indexes.extend(task.indexes().into_iter().map(Rc::from));
                 affected_statuses.insert(task.status);
@@ -1057,8 +1077,10 @@ impl IndexScheduler {
         progress.update_progress(task_progress);
 
         for range in consecutive_ranges(&affected_batches_bitmap) {
-            for batch in self.queue.batch_to_tasks_mapping.range(&rtxn, &range)? {
-                let (batch_id, mut tasks) = batch?;
+            for batch in
+                self.queue.batch_to_tasks_mapping.range(&rtxn, &range).scheduler_context()?
+            {
+                let (batch_id, mut tasks) = batch.scheduler_context()?;
                 let to_delete_tasks = affected_batches.remove(&batch_id).unwrap_or_default();
                 tasks -= &to_delete_tasks;
 
@@ -1117,7 +1139,7 @@ impl IndexScheduler {
         drop(status_tasks);
         drop(rtxn);
 
-        let mut owned_wtxn = self.env.write_txn()?;
+        let mut owned_wtxn = self.env.write_txn().scheduler_context()?;
         // This is just to avoid having to use &mut wtxn everywhere
         // and have cleaner code, no shenanigan involved here.
         let wtxn = &mut owned_wtxn;
@@ -1177,18 +1199,24 @@ impl IndexScheduler {
             AtomicTaskStep::new((to_delete_tasks.len() + affected_canceled_by.len()) as u32);
         progress.update_progress(task_progress);
         for range in consecutive_ranges(&to_delete_tasks) {
-            self.queue.tasks.all_tasks.delete_range(wtxn, &range)?;
+            self.queue.tasks.all_tasks.delete_range(wtxn, &range).scheduler_context()?;
             atomic_progress.fetch_add(range.size_hint().0 as u32, Ordering::Relaxed);
         }
 
         for canceled_by in affected_canceled_by {
             // We retrieve the canceled_by tasks from the wtxn, we don't drop any task.
-            if let Some(mut tasks) = self.queue.tasks.canceled_by.get(wtxn, &canceled_by)? {
+            if let Some(mut tasks) =
+                self.queue.tasks.canceled_by.get(wtxn, &canceled_by).scheduler_context()?
+            {
                 tasks -= &to_delete_tasks;
                 if tasks.is_empty() {
-                    self.queue.tasks.canceled_by.delete(wtxn, &canceled_by)?;
+                    self.queue.tasks.canceled_by.delete(wtxn, &canceled_by).scheduler_context()?;
                 } else {
-                    self.queue.tasks.canceled_by.put(wtxn, &canceled_by, &tasks)?;
+                    self.queue
+                        .tasks
+                        .canceled_by
+                        .put(wtxn, &canceled_by, &tasks)
+                        .scheduler_context()?;
                 }
             }
             atomic_progress.fetch_add(1, Ordering::Relaxed);
@@ -1199,12 +1227,12 @@ impl IndexScheduler {
         let (atomic_progress, task_progress) = AtomicTaskStep::new(to_delete_batches.len() as u32);
         progress.update_progress(task_progress);
         for range in consecutive_ranges(to_delete_batches) {
-            self.queue.batches.all_batches.delete_range(wtxn, &range)?;
-            self.queue.batch_to_tasks_mapping.delete_range(wtxn, &range)?;
+            self.queue.batches.all_batches.delete_range(wtxn, &range).scheduler_context()?;
+            self.queue.batch_to_tasks_mapping.delete_range(wtxn, &range).scheduler_context()?;
             atomic_progress.fetch_add(range.size_hint().0 as u32, Ordering::Relaxed);
         }
 
-        owned_wtxn.commit()?;
+        owned_wtxn.commit().scheduler_context()?;
 
         Ok(to_delete_tasks)
     }
@@ -1312,10 +1340,16 @@ impl IndexScheduler {
                 continue;
             };
 
-            if let Err(e) = remove_file(index_path.join(DATA_MDB_COPY_NAME)) {
+            let remove_path = index_path.join(DATA_MDB_COPY_NAME);
+            if let Err(e) = remove_file(&remove_path) {
                 match e.kind() {
                     ErrorKind::NotFound => (),
-                    _ => return Err(Error::IoError(e)),
+                    _ => {
+                        return Err(e.path_context(
+                            &remove_path,
+                            "removing temporary database while cancelling a compaction",
+                        ))
+                    }
                 }
             }
         }
@@ -1352,15 +1386,13 @@ impl IndexScheduler {
         index_has_been_created: bool,
     ) -> Result<u64> {
         progress.update_progress(DeleteIndexProgress::DeletingTheIndex);
-        let wtxn = self.env.write_txn()?;
+        let wtxn = self.env.write_txn().scheduler_context()?;
 
         // it's possible that the index doesn't exist
         let number_of_documents = || -> Result<u64> {
             let index = self.index_mapper.index(&wtxn, index_uid)?;
-            let index_rtxn = index.read_txn()?;
-            index
-                .number_of_documents(&index_rtxn)
-                .map_err(|e| Error::from_milli(e, Some(index_uid.uid().to_string())))
+            let index_rtxn = index.read_txn().index_context(index_uid)?;
+            index.number_of_documents(&index_rtxn).index_context(index_uid)
         }()
         .unwrap_or_default();
 
