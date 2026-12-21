@@ -1520,7 +1520,7 @@ impl<'a, 't, 'i> Settings<'a, 't, 'i> {
                 self.wtxn,
                 self.index,
                 self.indexer_config.thread_pool(),
-                self.indexer_config.grenad_parameters(),
+                self.indexer_config.max_memory(),
                 &inner_settings_diff,
                 must_stop_processing,
                 progress,

@@ -733,7 +733,7 @@ fn import_dump(
             &mut wtxn,
             &index,
             pool,
-            indexer_config.grenad_parameters(),
+            indexer_config.max_memory(),
             &db_fields_ids_map,
             new_fields_ids_map,
             primary_key,

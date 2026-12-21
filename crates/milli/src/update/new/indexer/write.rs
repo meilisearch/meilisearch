@@ -13,6 +13,7 @@ use crate::documents::PrimaryKey;
 use crate::error::handle_store_mdb_error;
 use crate::fields_ids_map::metadata::FieldIdMapWithMetadata;
 use crate::progress::Progress;
+use crate::update::new::indexer::MaxMemory;
 use crate::update::settings::InnerIndexSettings;
 use crate::vector::db::IndexEmbeddingConfig;
 use crate::vector::settings::EmbedderAction;
@@ -138,7 +139,7 @@ pub fn build_vectors(
     wtxn: &mut RwTxn<'_>,
     progress: &Progress,
     index_embeddings: Vec<IndexEmbeddingConfig>,
-    vector_memory: Option<usize>,
+    vector_memory: MaxMemory,
     vector_stores: &mut HashMap<u8, (&str, &Embedder, VectorStore, usize)>,
     embeder_actions: Option<&BTreeMap<String, EmbedderAction>>,
     must_stop_processing: &MustStopProcessing,

@@ -1,8 +1,6 @@
-mod builder;
 pub mod geo_sort;
 mod primary_key;
 mod reader;
-mod serde_impl;
 pub mod sort;
 
 use std::fmt::Debug;
@@ -10,7 +8,6 @@ use std::io;
 use std::str::Utf8Error;
 
 use bimap::BiHashMap;
-pub use builder::DocumentsBatchBuilder;
 use obkv::KvReader;
 pub use primary_key::{
     validate_document_id_str, validate_document_id_value, DocumentIdExtractionError, FieldIdMapper,
@@ -182,75 +179,8 @@ pub fn mmap_from_objects(objects: impl IntoIterator<Item = Object>) -> memmap2::
     unsafe { memmap2::Mmap::map(&file).unwrap() }
 }
 
-pub fn documents_batch_reader_from_objects(
-    objects: impl IntoIterator<Item = Object>,
-) -> DocumentsBatchReader<std::io::Cursor<Vec<u8>>> {
-    let mut builder = DocumentsBatchBuilder::new(Vec::new());
-    for object in objects {
-        builder.append_json_object(&object).unwrap();
-    }
-    let vector = builder.into_inner().unwrap();
-    DocumentsBatchReader::from_reader(std::io::Cursor::new(vector)).unwrap()
-}
-
 #[cfg(test)]
 mod test {
-    use std::io::Cursor;
-
-    use serde_json::json;
-
-    use super::*;
-
-    #[test]
-    fn create_documents_no_errors() {
-        let value = json!({
-            "number": 1,
-            "string": "this is a field",
-            "array": ["an", "array"],
-            "object": {
-                "key": "value",
-            },
-            "bool": true
-        });
-
-        let mut builder = DocumentsBatchBuilder::new(Vec::new());
-        builder.append_json_object(value.as_object().unwrap()).unwrap();
-        let vector = builder.into_inner().unwrap();
-
-        let (mut documents, index) = DocumentsBatchReader::from_reader(Cursor::new(vector))
-            .unwrap()
-            .into_cursor_and_fields_index();
-
-        assert_eq!(index.iter().count(), 5);
-        let reader = documents.next_document().unwrap().unwrap();
-        assert_eq!(reader.iter().count(), 5);
-        assert!(documents.next_document().unwrap().is_none());
-    }
-
-    #[test]
-    fn test_add_multiple_documents() {
-        let doc1 = json!({
-            "bool": true,
-        });
-        let doc2 = json!({
-            "toto": false,
-        });
-
-        let mut builder = DocumentsBatchBuilder::new(Vec::new());
-        builder.append_json_object(doc1.as_object().unwrap()).unwrap();
-        builder.append_json_object(doc2.as_object().unwrap()).unwrap();
-        let vector = builder.into_inner().unwrap();
-
-        let (mut documents, index) = DocumentsBatchReader::from_reader(io::Cursor::new(vector))
-            .unwrap()
-            .into_cursor_and_fields_index();
-        assert_eq!(index.iter().count(), 2);
-        let reader = documents.next_document().unwrap().unwrap();
-        assert_eq!(reader.iter().count(), 1);
-        assert!(documents.next_document().unwrap().is_some());
-        assert!(documents.next_document().unwrap().is_none());
-    }
-
     #[test]
     fn out_of_order_json_fields() {
         let _documents = documents!([

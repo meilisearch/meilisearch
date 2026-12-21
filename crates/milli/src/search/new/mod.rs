@@ -316,7 +316,7 @@ pub(in crate::search) fn resolve_negative_words(
     let mut negative_bitmap = RoaringBitmap::new();
     for &word in negative_words {
         if let Some(bitmap) = ctx.word_docids(universe, word)? {
-            negative_bitmap |= bitmap;
+            negative_bitmap |= &*bitmap;
         }
     }
     Ok(negative_bitmap)

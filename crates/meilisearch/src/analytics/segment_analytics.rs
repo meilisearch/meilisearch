@@ -25,7 +25,7 @@ use uuid::Uuid;
 
 use super::{config_user_id_path, Aggregate, MEILISEARCH_CONFIG_PATH};
 use crate::option::{
-    default_http_addr, IndexerOpts, LogMode, MaxMemory, MaxThreads, ScheduleSnapshot,
+    default_http_addr, CliMaxMemory, IndexerOpts, LogMode, MaxThreads, ScheduleSnapshot,
 };
 use crate::routes::indexes::GetIndexStatsParams;
 use crate::routes::{create_all_stats, Stats};
@@ -235,7 +235,7 @@ struct Infos {
     task_queue_webhook: bool,
     task_webhook_authorization_header: bool,
     log_level: String,
-    max_indexing_memory: MaxMemory,
+    max_indexing_memory: CliMaxMemory,
     max_indexing_threads: MaxThreads,
     with_configuration_file: bool,
     ssl_auth_path: bool,

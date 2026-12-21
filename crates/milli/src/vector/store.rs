@@ -6,6 +6,7 @@ use roaring::RoaringBitmap;
 use serde::{Deserialize, Serialize};
 
 use crate::progress::Progress;
+use crate::update::new::indexer::MaxMemory;
 use crate::vector::Embeddings;
 use crate::{Deadline, MustStopProcessing};
 
@@ -210,7 +211,7 @@ impl VectorStore {
         rng: &mut R,
         dimension: usize,
         quantizing: bool,
-        available_memory: Option<usize>,
+        available_memory: MaxMemory,
         cancel: &MustStopProcessing,
     ) -> Result<(), crate::Error> {
         for index in vector_store_range_for_embedder(self.embedder_index) {
@@ -218,7 +219,7 @@ impl VectorStore {
                 if self.quantized {
                     let writer = arroy::Writer::new(self._arroy_quantized_db(), index, dimension);
                     if writer.need_build(wtxn)? {
-                        arroy_build(wtxn, &progress, rng, available_memory, cancel, &writer)?;
+                        arroy_build(wtxn, &progress, rng, available_memory.get(), cancel, &writer)?;
                     } else if writer.is_empty(wtxn)? {
                         continue;
                     }
@@ -234,9 +235,9 @@ impl VectorStore {
                             .prepare_changing_distance::<arroy::distances::BinaryQuantizedCosine>(
                                 wtxn,
                             )?;
-                        arroy_build(wtxn, &progress, rng, available_memory, cancel, &writer)?;
+                        arroy_build(wtxn, &progress, rng, available_memory.get(), cancel, &writer)?;
                     } else if writer.need_build(wtxn)? {
-                        arroy_build(wtxn, &progress, rng, available_memory, cancel, &writer)?;
+                        arroy_build(wtxn, &progress, rng, available_memory.get(), cancel, &writer)?;
                     } else if writer.is_empty(wtxn)? {
                         continue;
                     }

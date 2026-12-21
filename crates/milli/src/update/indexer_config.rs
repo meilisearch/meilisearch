@@ -3,11 +3,10 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use either::Either;
-use grenad::CompressionType;
 use serde::{Deserialize, Serialize};
 
-use super::GrenadParameters;
 use crate::thread_pool_no_abort::ThreadPoolNoAbort;
+use crate::update::new::indexer::MaxMemory;
 use crate::{EmbedderFailureModes, ThreadPoolNoAbortBuilder};
 
 #[derive(Debug)]
@@ -15,9 +14,8 @@ pub struct StaticIndexerConfig {
     pub log_every_n: Option<usize>,
     pub max_nb_chunks: Option<usize>,
     pub documents_chunk_size: Option<usize>,
-    pub max_memory: Option<usize>,
+    pub max_memory: MaxMemory,
     pub max_threads: Option<usize>,
-    pub chunk_compression_type: CompressionType,
     pub chunk_compression_level: Option<u32>,
     pub thread_pool: ThreadPoolNoAbort,
     pub max_positions_per_attributes: Option<u32>,
@@ -27,13 +25,8 @@ pub struct StaticIndexerConfig {
 }
 
 impl StaticIndexerConfig {
-    pub fn grenad_parameters(&self) -> GrenadParameters {
-        GrenadParameters {
-            chunk_compression_type: self.chunk_compression_type,
-            chunk_compression_level: self.chunk_compression_level,
-            max_memory: self.max_memory,
-            max_nb_chunks: self.max_nb_chunks,
-        }
+    pub fn max_memory(&self) -> MaxMemory {
+        self.max_memory
     }
 }
 
@@ -72,10 +65,6 @@ impl<'a> IndexerConfig<'a> {
         Self { static_indexer_config, runtime_features }
     }
 
-    pub fn grenad_parameters(&self) -> GrenadParameters {
-        self.static_indexer_config.grenad_parameters()
-    }
-
     pub fn thread_pool(&self) -> &ThreadPoolNoAbort {
         &self.static_indexer_config.thread_pool
     }
@@ -104,7 +93,7 @@ impl<'a> IndexerConfig<'a> {
         self.static_indexer_config.skip_index_budget
     }
 
-    pub fn max_memory(&self) -> Option<usize> {
+    pub fn max_memory(&self) -> MaxMemory {
         self.static_indexer_config.max_memory
     }
 
@@ -169,8 +158,7 @@ impl Default for StaticIndexerConfig {
             log_every_n: None,
             max_nb_chunks: None,
             documents_chunk_size: None,
-            max_memory: None,
-            chunk_compression_type: CompressionType::None,
+            max_memory: MaxMemory::unlimited(),
             chunk_compression_level: None,
             max_positions_per_attributes: None,
             skip_index_budget: false,
