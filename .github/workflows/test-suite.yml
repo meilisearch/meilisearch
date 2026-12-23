@@ -13,6 +13,9 @@ env:
   RUST_BACKTRACE: 1
   RUSTFLAGS: "-D warnings --cfg tracing_unstable"
 
+permissions:
+  contents: read
+
 jobs:
   test-linux:
     name: Tests on ${{ matrix.runner }} ${{ matrix.features }}

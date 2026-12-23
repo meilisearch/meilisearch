@@ -5,6 +5,9 @@ on:
   release:
     types: [released]
 
+permissions:
+  contents: read
+
 jobs:
   check-version:
     name: Check the version validity
@@ -17,6 +20,8 @@ jobs:
 
   update-latest-tag:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     needs: check-version
     # Run one release at a time: otherwise, a run could compute the latest flags
     # before a higher version is tagged, and push the `latest` tag after that higher version's run
