@@ -527,6 +527,24 @@ pub struct Opt {
     pub config_file_path: Option<PathBuf>,
 }
 
+
+fn line_and_column(source: &str, byte_pos: usize) -> (usize, usize) {
+    let mut line = 1;
+    let mut col = 1;
+    for (i, ch) in source.char_indices() {
+        if i >= byte_pos {
+            break;
+        }
+        if ch == '\n' {
+            line += 1;
+            col = 1;
+        } else {
+            col += 1;
+        }
+    }
+    (line, col)
+}
+
 impl Opt {
     /// Whether analytics should be enabled or not.
     pub fn analytics(&self) -> bool {
@@ -549,7 +567,34 @@ impl Opt {
         match std::fs::read_to_string(&config_file_path) {
             Ok(config) => {
                 // If the file is successfully read, we deserialize it with `toml`.
-                let opt_from_config = toml::from_str::<Opt>(&config)?;
+                let opt_from_config = match toml::from_str::<Opt>(&config) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        let msg = e.to_string();
+                        // `toml` loses the source location for unknown fields when
+                        // the target struct uses `#[serde(flatten)]`, so recover
+                        // it from the original configuration text.
+                        if let Some(start) = msg.find("unknown field `") {
+                            let rest = &msg[start + "unknown field `".len()..];
+                            if let Some(end) = rest.find('`') {
+                                let field = &rest[..end];
+                                if let Some(pos) = config.find(field) {
+                                    let (line, col) = line_and_column(&config, pos);
+                                    return Err(anyhow::anyhow!(
+                                        "TOML parse error at line {}, column {}\n  |\n{} | {}\n  | {}\nunknown field `{}`",
+                                        line,
+                                        col,
+                                        line,
+                                        config.lines().nth(line - 1).unwrap_or(""),
+                                        "^".repeat(col.saturating_sub(1)) + "^",
+                                        field
+                                    ));
+                                }
+                            }
+                        }
+                        return Err(e.into());
+                    }
+                };
                 // Return an error if config file contains 'config_file_path'
                 // Using that key in the config file doesn't make sense bc it creates a logical loop (config file referencing itself)
                 if opt_from_config.config_file_path.is_some() {
