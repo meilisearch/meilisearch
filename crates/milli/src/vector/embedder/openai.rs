@@ -11,7 +11,7 @@ use crate::error::FaultSource;
 use crate::progress::EmbedderStats;
 use crate::vector::error::{EmbedError, EmbedErrorKind, NewEmbedderError};
 use crate::vector::{Embedding, REQUEST_PARALLELISM};
-use crate::ThreadPoolNoAbort;
+use crate::{fetch_from_env_or, ThreadPoolNoAbort};
 
 /// Inert embedder options for an openai embedder.
 ///
@@ -170,9 +170,7 @@ impl EmbedderOptions {
 }
 
 fn infer_api_key() -> String {
-    std::env::var("MEILI_OPENAI_API_KEY")
-        .or_else(|_| std::env::var("OPENAI_API_KEY"))
-        .unwrap_or_default()
+    fetch_from_env_or("MEILI_OPENAI_API_KEY", fetch_from_env_or("OPENAI_API_KEY", String::new()))
 }
 
 pub struct Embedder {

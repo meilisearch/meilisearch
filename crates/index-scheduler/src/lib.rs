@@ -45,11 +45,9 @@ pub type Result<T, E = Error> = std::result::Result<T, E>;
 pub type TaskId = u32;
 
 use std::collections::{BTreeMap, HashMap};
-use std::env::VarError;
 use std::io::{self, BufReader, Read};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::str::FromStr;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
@@ -78,7 +76,7 @@ use meilisearch_types::milli::vector::json_template::JsonTemplate;
 use meilisearch_types::milli::vector::{
     Embedder, EmbedderOptions, RuntimeEmbedder, RuntimeEmbedders, RuntimeFragment,
 };
-use meilisearch_types::milli::{self, Index};
+use meilisearch_types::milli::{self, fetch_from_env_or, Index};
 use meilisearch_types::network::route::Status;
 use meilisearch_types::network::{Network, RemoteAvailability};
 use meilisearch_types::task_view::TaskView;
@@ -387,13 +385,7 @@ impl IndexScheduler {
             // You can find more details about this experimental
             // environment variable on the following GitHub discussion:
             // <https://github.com/orgs/meilisearch/discussions/806>
-            let max_readers = match std::env::var("MEILI_EXPERIMENTAL_TASK_QUEUE_MAX_READERS") {
-                Ok(value) => u32::from_str(&value).unwrap(),
-                Err(VarError::NotPresent) => 1024,
-                Err(VarError::NotUnicode(value)) => panic!(
-                    "Invalid unicode for the `MEILI_EXPERIMENTAL_TASK_QUEUE_MAX_READERS` env var: {value:?}"
-                ),
-            };
+            let max_readers = fetch_from_env_or("MEILI_EXPERIMENTAL_TASK_QUEUE_MAX_READERS", 1024);
             env_options.max_readers(max_readers);
 
             env_options

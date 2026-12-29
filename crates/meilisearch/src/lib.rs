@@ -49,7 +49,7 @@ use meilisearch_types::milli::dynamic_search_rules::DsrFuel;
 use meilisearch_types::milli::progress::{EmbedderStats, Progress};
 use meilisearch_types::milli::update::new::indexer;
 use meilisearch_types::milli::update::{IndexerConfig, MissingDocumentPolicy, StaticIndexerConfig};
-use meilisearch_types::milli::{FilterConstraintFuel, MustStopProcessing};
+use meilisearch_types::milli::{fetch_from_env_or, FilterConstraintFuel, MustStopProcessing};
 use meilisearch_types::settings::apply_settings_to_builder;
 use meilisearch_types::tasks::KindWithContent;
 use meilisearch_types::versioning::{
@@ -241,64 +241,19 @@ pub fn setup_meilisearch(
     };
 
     let dsr_fuel = {
-        let max_counted_words = match std::env::var("MEILI_EXPERIMENTAL_DSR_FUEL_MAX_COUNTED_WORDS")
-        {
-            Ok(var) => var.parse()?,
-            Err(std::env::VarError::NotPresent) => 10,
-            Err(err) => bail!(err),
-        };
-
-        let max_active_rules = match std::env::var("MEILI_EXPERIMENTAL_DSR_FUEL_MAX_ACTIVE_RULES") {
-            Ok(var) => var.parse()?,
-            Err(std::env::VarError::NotPresent) => 1000,
-            Err(err) => bail!(err),
-        };
-        let max_pin_actions = match std::env::var("MEILI_EXPERIMENTAL_DSR_FUEL_MAX_PIN_ACTIONS") {
-            Ok(var) => var.parse()?,
-            Err(std::env::VarError::NotPresent) => 100,
-            Err(err) => bail!(err),
-        };
-        let word_fuel = match std::env::var("MEILI_EXPERIMENTAL_DSR_FUEL_WORD_FUEL") {
-            Ok(var) => var.parse()?,
-            Err(std::env::VarError::NotPresent) => 4096,
-            Err(err) => bail!(err),
-        };
-        let filter_fuel = match std::env::var("MEILI_EXPERIMENTAL_DSR_FUEL_FILTER_FUEL") {
-            Ok(var) => var.parse()?,
-            Err(std::env::VarError::NotPresent) => 4096,
-            Err(err) => bail!(err),
-        };
-
-        let or_fuel = match std::env::var("MEILI_EXPERIMENTAL_DSR_FUEL_FILTER_OR_FUEL") {
-            Ok(var) => var.parse()?,
-            Err(std::env::VarError::NotPresent) => 100,
-            Err(err) => bail!(err),
-        };
-
-        let and_fuel = match std::env::var("MEILI_EXPERIMENTAL_DSR_FUEL_FILTER_AND_FUEL") {
-            Ok(var) => var.parse()?,
-            Err(std::env::VarError::NotPresent) => 100,
-            Err(err) => bail!(err),
-        };
-
-        let depth_fuel = match std::env::var("MEILI_EXPERIMENTAL_DSR_FUEL_FILTER_DEPTH_FUEL") {
-            Ok(var) => var.parse()?,
-            Err(std::env::VarError::NotPresent) => 25,
-            Err(err) => bail!(err),
-        };
-
-        let max_scale_actions = match std::env::var("MEILI_EXPERIMENTAL_DSR_FUEL_MAX_SCALE_ACTIONS")
-        {
-            Ok(var) => var.parse()?,
-            Err(std::env::VarError::NotPresent) => 10,
-            Err(err) => bail!(err),
-        };
-
-        let scale_fuel = match std::env::var("MEILI_EXPERIMENTAL_DSR_FUEL_SCALE_FUEL") {
-            Ok(var) => var.parse()?,
-            Err(std::env::VarError::NotPresent) => 10,
-            Err(err) => bail!(err),
-        };
+        let max_counted_words =
+            fetch_from_env_or("MEILI_EXPERIMENTAL_DSR_FUEL_MAX_COUNTED_WORDS", 10);
+        let max_active_rules =
+            fetch_from_env_or("MEILI_EXPERIMENTAL_DSR_FUEL_MAX_ACTIVE_RULES", 1000);
+        let max_pin_actions = fetch_from_env_or("MEILI_EXPERIMENTAL_DSR_FUEL_MAX_PIN_ACTIONS", 100);
+        let word_fuel = fetch_from_env_or("MEILI_EXPERIMENTAL_DSR_FUEL_WORD_FUEL", 4096);
+        let filter_fuel = fetch_from_env_or("MEILI_EXPERIMENTAL_DSR_FUEL_FILTER_FUEL", 4096);
+        let or_fuel = fetch_from_env_or("MEILI_EXPERIMENTAL_DSR_FUEL_FILTER_OR_FUEL", 100);
+        let and_fuel = fetch_from_env_or("MEILI_EXPERIMENTAL_DSR_FUEL_FILTER_AND_FUEL", 100);
+        let depth_fuel = fetch_from_env_or("MEILI_EXPERIMENTAL_DSR_FUEL_FILTER_DEPTH_FUEL", 25);
+        let max_scale_actions =
+            fetch_from_env_or("MEILI_EXPERIMENTAL_DSR_FUEL_MAX_SCALE_ACTIONS", 10);
+        let scale_fuel = fetch_from_env_or("MEILI_EXPERIMENTAL_DSR_FUEL_SCALE_FUEL", 10);
 
         let filter_constraint_fuel = FilterConstraintFuel::new(or_fuel, and_fuel, depth_fuel);
 
