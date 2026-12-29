@@ -11,10 +11,15 @@ env:
   NEW_VERSION: ${{ github.event.inputs.new_version }}
   NEW_BRANCH: update-version-${{ github.event.inputs.new_version }}
 
+permissions:
+  contents: read
+
 jobs:
   update-version-cargo-toml:
     name: Update version in Cargo.toml
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Clean space as per https://github.com/actions/virtual-environments/issues/709

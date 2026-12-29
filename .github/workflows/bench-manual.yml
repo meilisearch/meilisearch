@@ -11,6 +11,9 @@ on:
 env:
   WORKLOAD_NAME: ${{ github.event.inputs.workload }}
 
+permissions:
+  contents: read
+
 jobs:
   benchmarks:
     name: Run and upload benchmarks

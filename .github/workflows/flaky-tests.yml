@@ -5,6 +5,9 @@ on:
   schedule:
     - cron: "0 4 * * *" # Every day at 4:00AM
 
+permissions:
+  contents: read
+
 jobs:
   flaky:
     # Use ubuntu-24.04 to compile with glibc 2.39

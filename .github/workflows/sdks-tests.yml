@@ -16,6 +16,9 @@ env:
   MEILI_NO_ANALYTICS: "true"
   DISABLE_COVERAGE: "true"
 
+permissions:
+  contents: read
+
 jobs:
   define-docker-image:
     runs-on: ubuntu-latest
