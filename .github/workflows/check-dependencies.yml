@@ -3,6 +3,7 @@ name: Check dependencies
 on:
   workflow_dispatch:
   pull_request:
+  merge_group:
 
 permissions:
   contents: read
