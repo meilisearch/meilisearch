@@ -17,6 +17,7 @@ use utoipa::{IntoParams, ToSchema};
 use super::Pagination;
 use crate::extractors::authentication::policies::ActionPolicy;
 use crate::extractors::authentication::GuardedData;
+use crate::nested_log;
 use crate::routes::PAGINATION_DEFAULT_LIMIT;
 
 mod chat_completion_analytics;
@@ -228,6 +229,6 @@ pub async fn list_workspaces(
         workspaces.into_iter().map(|uid| ChatWorkspaceView { uid }).collect::<Vec<_>>();
     let ret = paginate.as_pagination().format_with(total, workspaces);
 
-    debug!(returns = ?ret, "List chat workspaces");
+    debug!(returns = nested_log!(&ret), "List chat workspaces");
     Ok(HttpResponse::Ok().json(ret))
 }

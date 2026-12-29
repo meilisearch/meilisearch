@@ -11,6 +11,7 @@ use tracing::debug;
 use crate::analytics::{Aggregate, Analytics};
 use crate::extractors::authentication::policies::ActionPolicy;
 use crate::extractors::authentication::GuardedData;
+use crate::nested_log;
 
 #[routes::routes(
     routes(
@@ -68,7 +69,7 @@ async fn get_features(
 
     let features = features.runtime_features();
     let features: RuntimeTogglableFeatures = features.into();
-    debug!(returns = ?features, "Get features");
+    debug!(returns = nested_log!(&features), "Get features");
     HttpResponse::Ok().json(features)
 }
 
@@ -266,7 +267,7 @@ async fn patch_features(
     analytics: Data<Analytics>,
 ) -> Result<HttpResponse, ResponseError> {
     let features = index_scheduler.features();
-    debug!(parameters = ?new_features, "Patch features");
+    debug!(parameters = nested_log!(&new_features.0), "Patch features");
 
     let old_features = features.runtime_features();
     let new_features = meilisearch_types::features::RuntimeTogglableFeatures {
@@ -354,6 +355,6 @@ async fn patch_features(
     );
     index_scheduler.put_runtime_features(new_features)?;
     let new_features: RuntimeTogglableFeatures = new_features.into();
-    debug!(returns = ?new_features, "Patch features");
+    debug!(returns = nested_log!(&new_features), "Patch features");
     Ok(HttpResponse::Ok().json(new_features))
 }

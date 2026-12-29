@@ -17,6 +17,7 @@ use super::settings_analytics::*;
 use crate::analytics::Analytics;
 use crate::extractors::authentication::policies::*;
 use crate::extractors::authentication::GuardedData;
+use crate::nested_log;
 use crate::proxy::{proxy, task_network_and_check_leader_and_version, Body, OverrideEndpoint};
 use crate::routes::SummarizedTaskView;
 
@@ -125,7 +126,7 @@ macro_rules! make_setting_route {
 
                 let task = register_new_settings(new_settings, true, index_scheduler, &req, index_uid).await?;
 
-                debug!(returns = ?task, "Delete settings");
+                debug!(returns = nested_log!(&task), "Delete settings");
                 Ok(HttpResponse::Accepted().json(task))
             }
 
@@ -184,7 +185,7 @@ macro_rules! make_setting_route {
                 let index_uid = IndexUid::try_from(index_uid.into_inner())?;
 
                 let body = body.into_inner();
-                debug!(parameters = ?body, "Update settings");
+                debug!(parameters = nested_log!(&body, redact:"apiKey"), "Update settings");
 
                 #[allow(clippy::redundant_closure_call)]
                 analytics.publish(
@@ -202,7 +203,7 @@ macro_rules! make_setting_route {
 
                 let task = register_new_settings(new_settings, false, index_scheduler, &req, index_uid).await?;
 
-                debug!(returns = ?task, "Update settings");
+                debug!(returns = nested_log!(&task), "Update settings");
                 Ok(HttpResponse::Accepted().json(task))
             }
 
@@ -249,7 +250,7 @@ macro_rules! make_setting_route {
                 let rtxn = index.read_txn()?;
                 let settings = settings(&index, &rtxn, meilisearch_types::settings::SecretPolicy::HideSecrets)?;
 
-                debug!(returns = ?settings, "Update settings");
+                debug!(returns = nested_log!(&settings), "Update settings");
 
                 Ok(HttpResponse::Ok().json(settings.$attr))
             }
@@ -596,7 +597,7 @@ pub async fn update_all(
     let index_uid = IndexUid::try_from(index_uid.into_inner())?;
 
     let new_settings: Settings<Unchecked> = body.into_inner();
-    debug!(parameters = ?new_settings, "Update all settings");
+    debug!(parameters = nested_log!(&new_settings, redact:"apiKey"), "Update all settings");
 
     analytics.publish(
         SettingsAnalytics {
@@ -647,7 +648,7 @@ pub async fn update_all(
 
     let task = register_new_settings(new_settings, false, index_scheduler, &req, index_uid).await?;
 
-    debug!(returns = ?task, "Update all settings");
+    debug!(returns = nested_log!(&task), "Update all settings");
     Ok(HttpResponse::Accepted().json(task))
 }
 
@@ -786,7 +787,7 @@ pub async fn get_all(
         new_settings.foreign_keys = Setting::NotSet;
     }
 
-    debug!(returns = ?new_settings, "Get all settings");
+    debug!(returns = nested_log!(&new_settings), "Get all settings");
     Ok(HttpResponse::Ok().json(new_settings))
 }
 
@@ -837,7 +838,7 @@ pub async fn delete_all(
 
     let task = register_new_settings(new_settings, true, index_scheduler, &req, index_uid).await?;
 
-    debug!(returns = ?task, "Delete all settings");
+    debug!(returns = nested_log!(&task), "Delete all settings");
     Ok(HttpResponse::Accepted().json(task))
 }
 

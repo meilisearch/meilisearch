@@ -8,6 +8,7 @@ use tracing::debug;
 use crate::analytics::Analytics;
 use crate::extractors::authentication::policies::*;
 use crate::extractors::authentication::GuardedData;
+use crate::nested_log;
 use crate::routes::SummarizedTaskView;
 
 #[routes::routes(
@@ -59,6 +60,6 @@ pub async fn create_snapshot(
     let task: SummarizedTaskView =
         tokio::task::spawn_blocking(move || index_scheduler.register(task)).await??.into();
 
-    debug!(returns = ?task, "Create snapshot");
+    debug!(returns = nested_log!(&task), "Create snapshot");
     Ok(HttpResponse::Accepted().json(task))
 }

@@ -30,6 +30,7 @@ use crate::analytics::Analytics;
 use crate::extractors::authentication::policies::DoubleActionPolicy;
 use crate::extractors::authentication::GuardedData;
 use crate::extractors::sequential_extractor::SeqHandler;
+use crate::nested_log;
 use crate::routes::render_analytics::RenderAggregator;
 
 #[routes::routes(
@@ -104,7 +105,7 @@ pub async fn render_post(
     analytics: web::Data<Analytics>,
 ) -> Result<HttpResponse, ResponseError> {
     let query = params.into_inner();
-    debug!(parameters = ?query, "Render document");
+    debug!(parameters = nested_log!(&query), "Render document");
     let mut aggregate = RenderAggregator::from_query(&query);
     let features = index_scheduler.features();
     let (index_scheduler, auth_filter) = index_scheduler.into_inner();
@@ -182,7 +183,7 @@ pub async fn render_post(
 
     let result = RenderResult { template, rendered };
 
-    debug!(returns = ?result, "Render document");
+    debug!(returns = nested_log!(&result), "Render document");
     Ok(HttpResponse::Ok().json(result))
 }
 
@@ -977,7 +978,7 @@ impl ErrorCode for RenderError {
     }
 }
 
-#[routes::request]
+#[routes::request(log)]
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderQuery {
     /// Template/fragment to fetch for rendering.
@@ -997,7 +998,7 @@ pub struct RenderQuery {
 }
 
 // implementation note: this is a set as a struct because deserr does not support untagged enums
-#[routes::request(override_error = DeserrJsonError<InvalidRenderTemplate>)]
+#[routes::request(log, override_error = DeserrJsonError<InvalidRenderTemplate>)]
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderQueryTemplate {
     /// Kind of template or fragment to fetch.
@@ -1035,7 +1036,7 @@ pub struct RenderQueryTemplate {
     pub document_template_max_bytes: Option<NonZeroUsize>,
 }
 
-#[routes::request(override_error = DeserrJsonError<InvalidRenderTemplate>)]
+#[routes::request(log, override_error = DeserrJsonError<InvalidRenderTemplate>)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum RenderQueryTemplateKind {
     /// Fetches the fragment associated with the `embedders.embedder.documentTemplate` setting of the specified index
@@ -1083,7 +1084,7 @@ impl std::fmt::Display for RenderQueryTemplateKind {
     }
 }
 
-#[routes::request(override_error = DeserrJsonError<InvalidRenderInput>)]
+#[routes::request(log, override_error = DeserrJsonError<InvalidRenderInput>)]
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderQueryInput {
     #[request(required, error = DeserrJsonError<InvalidRenderInput>)]
@@ -1096,7 +1097,7 @@ pub struct RenderQueryInput {
     pub inline: Option<Value>,
 }
 
-#[routes::request(override_error = DeserrJsonError<InvalidRenderInput>)]
+#[routes::request(log, override_error = DeserrJsonError<InvalidRenderInput>)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum RenderQueryInputKind {
     /// Fetches the document associated with the `id` setting of the specified index

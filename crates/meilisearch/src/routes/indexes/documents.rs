@@ -50,7 +50,6 @@ use tokio::io::{AsyncSeekExt, AsyncWriteExt, BufWriter};
 use tracing::debug;
 use utoipa::{IntoParams, ToSchema};
 
-use crate::aggregate_methods;
 use crate::analytics::{Aggregate, AggregateMethod, Analytics};
 use crate::documents_retrieval::{preprocess_filters, RemoteErrors, RemoteRetrieveDocuments};
 use crate::error::MeilisearchHttpError;
@@ -70,6 +69,7 @@ use crate::search::proxy::{
 use crate::search::{
     ExternalDocumentId, NetworkableQuery, ProxyQuery, RetrieveVectors, VisitFacetValues,
 };
+use crate::{aggregate_methods, nested_log};
 
 static ACCEPTED_CONTENT_TYPE: LazyLock<Vec<String>> = LazyLock::new(|| {
     vec!["application/json".to_string(), "application/x-ndjson".to_string(), "text/csv".to_string()]
@@ -355,7 +355,6 @@ pub async fn get_document(
         local_result?
     };
 
-    debug!(returns = ?document, "Get document");
     Ok(HttpResponse::Ok().json(document))
 }
 
@@ -465,7 +464,7 @@ pub async fn delete_document(
     }
 
     let task: SummarizedTaskView = task.into();
-    debug!("returns: {:?}", task);
+    debug!(returns = nested_log!(&task));
     Ok(HttpResponse::Accepted().json(task))
 }
 
@@ -809,7 +808,7 @@ pub async fn documents_by_query_post(
     let permit = search_queue.try_get_search_permit(&progress).await?;
 
     let body = body.into_inner();
-    debug!(parameters = ?body, "Get documents POST");
+    debug!(parameters = nested_log!(&body), "Get documents POST");
 
     // check remote header
     let is_proxy = req
@@ -1415,7 +1414,7 @@ pub async fn replace_documents(
     )
     .await?;
 
-    debug!(returns = ?task, "Replace documents");
+    debug!(returns = nested_log!(&task), "Replace documents");
 
     Ok(HttpResponse::Accepted().json(task))
 }
@@ -1530,7 +1529,7 @@ pub async fn update_documents(
         &req,
     )
     .await?;
-    debug!(returns = ?task, "Update documents");
+    debug!(returns = nested_log!(&task), "Update documents");
 
     Ok(HttpResponse::Accepted().json(task))
 }
@@ -1781,7 +1780,7 @@ pub async fn delete_documents_batch(
     req: HttpRequest,
     analytics: web::Data<Analytics>,
 ) -> Result<HttpResponse, ResponseError> {
-    debug!(parameters = ?body, "Delete documents by batch");
+    debug!(parameters = nested_log!(&body), "Delete documents by batch");
     let CustomMetadataQuery { custom_metadata } = params.into_inner();
 
     let index_uid = IndexUid::try_from(index_uid.into_inner())?;
@@ -1828,7 +1827,7 @@ pub async fn delete_documents_batch(
 
     let task: SummarizedTaskView = task.into();
 
-    debug!(returns = ?task, "Delete documents by batch");
+    debug!(returns = nested_log!(&task), "Delete documents by batch");
     Ok(HttpResponse::Accepted().json(task))
 }
 
@@ -1891,7 +1890,7 @@ pub async fn delete_documents_by_filter(
     req: HttpRequest,
     analytics: web::Data<Analytics>,
 ) -> Result<HttpResponse, ResponseError> {
-    debug!(parameters = ?body, "Delete documents by filter");
+    debug!(parameters = nested_log!(&body.0), "Delete documents by filter");
     let CustomMetadataQuery { custom_metadata } = params.into_inner();
 
     let index_uid = IndexUid::try_from(index_uid.into_inner())?;
@@ -1947,7 +1946,7 @@ pub async fn delete_documents_by_filter(
 
     let task: SummarizedTaskView = task.into();
 
-    debug!(returns = ?task, "Delete documents by filter");
+    debug!(returns = nested_log!(&task), "Delete documents by filter");
     Ok(HttpResponse::Accepted().json(task))
 }
 
@@ -2052,7 +2051,7 @@ pub async fn edit_documents_by_function(
     req: HttpRequest,
     analytics: web::Data<Analytics>,
 ) -> Result<HttpResponse, ResponseError> {
-    debug!(parameters = ?body, "Edit documents by function");
+    debug!(parameters = nested_log!(&body.0), "Edit documents by function");
     let CustomMetadataQuery { custom_metadata } = params.into_inner();
 
     index_scheduler
@@ -2130,7 +2129,7 @@ pub async fn edit_documents_by_function(
 
     let task: SummarizedTaskView = task.into();
 
-    debug!(returns = ?task, "Edit documents by function");
+    debug!(returns = nested_log!(&task), "Edit documents by function");
     Ok(HttpResponse::Accepted().json(task))
 }
 
@@ -2211,7 +2210,7 @@ pub async fn clear_all_documents(
 
     let task: SummarizedTaskView = task.into();
 
-    debug!(returns = ?task, "Delete all documents");
+    debug!(returns = nested_log!(&task), "Delete all documents");
     Ok(HttpResponse::Accepted().json(task))
 }
 
