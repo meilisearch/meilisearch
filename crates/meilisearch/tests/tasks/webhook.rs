@@ -70,6 +70,76 @@ async fn create_webhook_server() -> WebhookHandle {
 }
 
 #[actix_web::test]
+async fn missing_apikey() {
+    let server = Server::new().await;
+    let (mut webhooks, code) = server
+        .create_webhook(json!({
+            "url": "https://missing-api-key.example",
+            "headers": {
+                "Authorization": "Bearer foo"
+            }
+        }))
+        .await;
+
+    snapshot!(code, @"201 Created");
+    snapshot!(json_string!(webhooks,{".uuid" => "[uuid]"}), @r###"
+    {
+      "uuid": "[uuid]",
+      "isEditable": true,
+      "url": "https://missing-api-key.example",
+      "headers": {
+        "Authorization": "Bearer XXX..."
+      }
+    }
+    "###);
+
+    let uuid = webhooks["uuid"].take();
+
+    let (webhooks, code) = server
+        .patch_webhook(
+            uuid.as_str().unwrap(),
+            json!({
+                "url": "https://changed-url.example",
+            }),
+        )
+        .await;
+
+    snapshot!(code, @"400 Bad Request");
+    snapshot!(webhooks, @r###"
+    {
+      "message": "Modifying the URL requires sending `headers.Authorization`.",
+      "code": "missing_webhook_authorization_header",
+      "type": "invalid_request",
+      "link": "https://docs.meilisearch.com/errors#missing_webhook_authorization_header"
+    }
+    "###);
+
+    let (webhooks, code) = server
+        .patch_webhook(
+            uuid.as_str().unwrap(),
+            json!({
+                "url": "https://changed-url.example",
+                "headers": {
+                    "authorization": "Bearer foobarbazbadfoo",
+                }
+            }),
+        )
+        .await;
+
+    snapshot!(code, @"200 OK");
+    snapshot!(json_string!(webhooks,{".uuid" => "[uuid]"}), @r###"
+    {
+      "uuid": "[uuid]",
+      "isEditable": true,
+      "url": "https://changed-url.example",
+      "headers": {
+        "authorization": "Bearer foXXXX..."
+      }
+    }
+    "###);
+}
+
+#[actix_web::test]
 async fn cli_only() {
     let db_path = tempfile::tempdir().unwrap();
     let server = Server::new_with_options(Opt {

@@ -922,6 +922,9 @@ MissingMasterKey                               , Auth                 , UNAUTHOR
 MissingNetworkUrl                              , InvalidRequest       , BAD_REQUEST,
 "One of the remotes in the [network object](/reference/api/network/get-network) does not contain the `url` field." ;
 
+MissingNetworkApiKey                           , InvalidRequest       , BAD_REQUEST,
+"One of the remotes in the [network object](/reference/api/network/get-network) changes its URL, but does not (re)sets its API keys, which is requires. Keep the same `url` for that remote, or set again its `searchApiKey` and `writeApiKey` in the same call.";
+
 MissingPayload                                 , InvalidRequest       , BAD_REQUEST,
 "The Content-Type header was specified, but no request body was sent to the server or the request body is empty." ;
 
@@ -1093,6 +1096,9 @@ InvalidChatCompletionBaseApi                   , InvalidRequest       , BAD_REQU
 InvalidChatCompletionApiKey                    , InvalidRequest       , BAD_REQUEST,
 "Invalid `apiKey` parameter. It should be a string." ;
 
+MissingChatCompletionApiKey                    , InvalidRequest       , BAD_REQUEST,
+"Missing `apiKey` parameter. Specifying `apiKey` is mandatory when `baseUrl` is specified and an API key was previously specified." ;
+
 InvalidChatCompletionPrompts                   , InvalidRequest       , BAD_REQUEST,
 "This error code is no longer emitted by Meilisearch." ;
 
@@ -1166,6 +1172,9 @@ InvalidWebhookUrl                              , InvalidRequest       , BAD_REQU
 
 InvalidWebhookHeaders                          , InvalidRequest       , BAD_REQUEST,
 "The provided webhook `headers` field is not a JSON object or not a valid HTTP header. Meilisearch also returns this error if you set more than 200 header fields for a single webhook.";
+
+MissingWebhookAuthorizationHeader              , InvalidRequest       , BAD_REQUEST,
+"The provided webhook update changes the `URL`, which requires sending the `headers.Authorization` again.";
 
 ImmutableWebhook                               , InvalidRequest       , BAD_REQUEST,
 "You tried to modify a reserved [webhook](/reference/api/management/list-webhooks). Reserved webhooks are configured by Meilisearch Cloud and have `isEditable` set to `false`. Webhooks created with an instance option are also immutable." ;

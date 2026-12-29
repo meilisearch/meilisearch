@@ -619,6 +619,34 @@ impl SettingsDiff {
                     });
                 }
 
+                'missing_apikey: {
+                    if api_key.is_not_set() {
+                        break 'missing_apikey;
+                    }
+                    // old embedder contains api key
+
+                    if !new_api_key.is_not_set() {
+                        break 'missing_apikey;
+                    }
+                    // new embedder does not reset api key
+
+                    let old_url = url.as_ref().set();
+
+                    let url_changed = match new_url.as_ref() {
+                        Setting::Reset => url.as_ref().set().is_some(),
+                        Setting::Set(new_url) => Some(new_url) != old_url,
+                        Setting::NotSet => false,
+                    };
+
+                    // url changed
+                    if url_changed {
+                        return Err(UserError::InvalidSettingsEmbedder {
+                            embedder_name: embedder_name.to_string(),
+                            message: "missing `apiKey` parameter. Modifying the `url` parameter requires setting the `apiKey` parameter again.".into(),
+                        });
+                    }
+                }
+
                 let mut reindex_action = None;
 
                 Self::apply_and_diff(

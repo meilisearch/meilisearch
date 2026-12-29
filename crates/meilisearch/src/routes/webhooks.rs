@@ -18,7 +18,7 @@ use meilisearch_types::error::deserr_codes::{
 use meilisearch_types::error::{Code, ErrorCode, ResponseError};
 use meilisearch_types::keys::actions;
 use meilisearch_types::milli::update::Setting;
-use meilisearch_types::webhooks::Webhook;
+use meilisearch_types::webhooks::{InsensitiveString, Webhook};
 use serde::Serialize;
 use tracing::debug;
 use url::Url;
@@ -53,7 +53,7 @@ pub(super) struct WebhookSettings {
     url: Setting<String>,
     /// HTTP headers to include in webhook requests.
     #[request(default, error = DeserrJsonError<InvalidWebhookHeaders>, schema_type = Option<BTreeMap<String, String>>, example = json!({"Authorization":"Bearer a-secret-token"}))]
-    headers: Setting<BTreeMap<String, Setting<String>>>,
+    headers: Setting<BTreeMap<InsensitiveString, Setting<String>>>,
 }
 
 fn deny_immutable_fields_webhook(
@@ -202,6 +202,8 @@ enum WebhooksError {
     InvalidUrl(String, url::ParseError),
     #[error("Invalid UUID: {0}")]
     InvalidUuid(uuid::Error),
+    #[error("Modifying the URL requires sending `headers.Authorization`.")]
+    MissingAuthorizationHeader,
 }
 
 impl ErrorCode for WebhooksError {
@@ -216,6 +218,9 @@ impl ErrorCode for WebhooksError {
             InvalidHeaderValue(_, _) => meilisearch_types::error::Code::InvalidWebhookHeaders,
             InvalidUrl(_, _) => meilisearch_types::error::Code::InvalidWebhookUrl,
             InvalidUuid(_) => meilisearch_types::error::Code::InvalidWebhookUuid,
+            MissingAuthorizationHeader => {
+                meilisearch_types::error::Code::MissingWebhookAuthorizationHeader
+            }
         }
     }
 }
@@ -226,6 +231,35 @@ fn patch_webhook_inner(
     new_webhook: WebhookSettings,
 ) -> Result<Webhook, WebhooksError> {
     let Webhook { url: old_url, mut headers } = old_webhook;
+
+    'missing_apikey: {
+        let Setting::Set(new_url) = new_webhook.url.as_ref() else {
+            break 'missing_apikey;
+        };
+
+        let authorization = InsensitiveString::new("authorization".into());
+
+        // new webhook does not reset authorization
+        match new_webhook.headers.as_ref() {
+            Setting::Set(new_headers) => {
+                if new_headers.contains_key(&authorization) {
+                    break 'missing_apikey;
+                }
+            }
+            Setting::Reset => break 'missing_apikey,
+            Setting::NotSet => {}
+        }
+
+        // old webhook contains authorization
+        if !headers.contains_key(&authorization) {
+            break 'missing_apikey;
+        }
+
+        // url changed
+        if new_url != old_url.as_str() {
+            return Err(WebhooksError::MissingAuthorizationHeader);
+        }
+    }
 
     let url = match new_webhook.url {
         Setting::Set(url) => url,
@@ -238,6 +272,7 @@ fn patch_webhook_inner(
             for (name, value) in new_headers {
                 match value {
                     Setting::Set(value) => {
+                        headers.remove(&name);
                         headers.insert(name, value);
                     }
                     Setting::NotSet => continue,
@@ -273,9 +308,10 @@ fn check_changed(uuid: Uuid, webhook: &Webhook) -> Result<(), WebhooksError> {
     }
 
     for (header, value) in &webhook.headers {
-        HeaderName::from_bytes(header.as_bytes())
-            .map_err(|e| InvalidHeaderName(header.to_owned(), e))?;
-        HeaderValue::from_str(value).map_err(|e| InvalidHeaderValue(header.to_owned(), e))?;
+        HeaderName::from_bytes(header.as_str().as_bytes())
+            .map_err(|e| InvalidHeaderName(header.as_str().to_owned(), e))?;
+        HeaderValue::from_str(value)
+            .map_err(|e| InvalidHeaderValue(header.as_str().to_owned(), e))?;
     }
 
     if let Err(e) = Url::parse(&webhook.url) {

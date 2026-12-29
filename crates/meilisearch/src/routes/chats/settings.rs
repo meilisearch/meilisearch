@@ -180,6 +180,33 @@ pub async fn patch_settings(
         Setting::NotSet => old_settings.prompts,
     };
 
+    'missing_apikey: {
+        // old settings contains api key
+        if old_settings.api_key.is_none() {
+            break 'missing_apikey;
+        }
+        // new settings does not reset api key
+        if !new.api_key.is_not_set() {
+            break 'missing_apikey;
+        }
+
+        // url is modified
+        let url_changed = match new.base_url.as_ref() {
+            Setting::Reset if old_settings.base_url.is_some() => true,
+            Setting::Set(new_base_url) if Some(new_base_url) != old_settings.base_url.as_ref() => {
+                true
+            }
+            _ => false,
+        };
+
+        if url_changed {
+            return Err(ResponseError::from_msg(
+                "Specifying the API key is mandatory when updating the base URL".into(),
+                Code::MissingChatCompletionApiKey,
+            ));
+        }
+    }
+
     let mut settings = ChatCompletionSettings {
         source: match new.source {
             Setting::Set(new_source) => new_source.into(),

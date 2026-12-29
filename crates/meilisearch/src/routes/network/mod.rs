@@ -436,6 +436,30 @@ fn merge_networks(
                             write_api_key: new_write_api_key,
                         } = new;
 
+                        'missing_apikey: {
+                            let Setting::Set(new_url) = new_url.as_ref() else {
+                                break 'missing_apikey;
+                            };
+
+                            if new_url == &old_url {
+                                break 'missing_apikey;
+                            }
+                            // url changed
+
+                            if old_search_api_key.is_none() && old_write_api_key.is_none() {
+                                break 'missing_apikey;
+                            }
+                            // old network contains apikeys
+
+                            // at least one api key was not reset
+                            if new_search_api_key.is_not_set() || new_write_api_key.is_not_set() {
+                                return Err(ResponseError::from_msg(
+                                    "changing the `url` requires setting the api keys".into(),
+                                    Code::MissingNetworkApiKey,
+                                ));
+                            }
+                        }
+
                         let merged = DbRemote {
                             url: match new_url {
                                 Setting::Set(new_url) => {
