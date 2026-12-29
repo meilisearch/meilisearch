@@ -12,31 +12,26 @@ use serde_json::Value;
 use crate::error::GeoError;
 use crate::update::new::document::{Document, DocumentContext};
 use crate::update::new::indexer::document_changes::{Extractor, IndexingContext};
-use crate::update::new::indexer::settings_change_extract;
 use crate::update::new::indexer::settings_changes::{
     DocumentsIndentifiers, SettingsChangeExtractor,
 };
+use crate::update::new::indexer::{settings_change_extract, MaxMemoryByThread};
 use crate::update::new::ref_cell_ext::RefCellExt as _;
 use crate::update::new::steps::IndexingStep;
 use crate::update::new::thread_local::{FullySend, MostlySend, ThreadLocal};
 use crate::update::new::{DocumentChange, DocumentIdentifiers};
-use crate::update::GrenadParameters;
 use crate::{lat_lng_to_xyz, DocumentId, Error, GeoPoint, Index, InternalError, Result, UserError};
 
 pub mod cellulite;
 
 pub struct GeoExtractor {
-    grenad_parameters: GrenadParameters,
+    max_memory: MaxMemoryByThread,
 }
 
 impl GeoExtractor {
-    pub fn new(
-        rtxn: &RoTxn,
-        index: &Index,
-        grenad_parameters: GrenadParameters,
-    ) -> Result<Option<Self>> {
+    pub fn new(rtxn: &RoTxn, index: &Index, max_memory: MaxMemoryByThread) -> Result<Option<Self>> {
         if index.is_geo_enabled(rtxn)? {
-            Ok(Some(GeoExtractor { grenad_parameters }))
+            Ok(Some(GeoExtractor { max_memory }))
         } else {
             Ok(None)
         }
@@ -211,13 +206,15 @@ impl<'extractor> Extractor<'extractor> for GeoExtractor {
     ) -> Result<()> {
         let rtxn = &context.rtxn;
         let index = context.index;
-        let max_memory = self.grenad_parameters.max_memory_by_thread();
+        let max_memory = self.max_memory;
         let db_fields_ids_map = context.db_fields_ids_map;
         let mut data_ref = context.data.borrow_mut_or_yield();
 
         for change in changes {
             if data_ref.spilled_removed.is_none()
-                && max_memory.is_some_and(|mm| context.extractor_alloc.allocated_bytes() >= mm)
+                && max_memory
+                    .get()
+                    .is_some_and(|mm| context.extractor_alloc.allocated_bytes() >= mm)
             {
                 // We must spill as we allocated too much memory
                 data_ref.spilled_removed = tempfile::tempfile().map(BufWriter::new).map(Some)?;

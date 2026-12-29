@@ -3,7 +3,7 @@ use std::io::{self, BufWriter};
 use std::iter::Cycle;
 use std::marker::PhantomData;
 use std::mem;
-use std::num::NonZeroU16;
+use std::num::{NonZeroU16, NonZeroUsize};
 use std::ops::Range;
 use std::sync::atomic::{self, AtomicUsize};
 use std::sync::Arc;
@@ -25,6 +25,7 @@ use super::StdResult;
 use crate::heed_codec::facet::{FieldDocIdFacetF64Codec, FieldDocIdFacetStringCodec};
 use crate::index::db_name;
 use crate::index::main_key::{GEO_FACETED_DOCUMENTS_IDS_KEY, GEO_RTREE_KEY};
+use crate::update::new::indexer::BBufferCapacity;
 use crate::update::new::KvReaderFieldId;
 use crate::vector::Embedding;
 use crate::{CboRoaringBitmapCodec, DocumentId, Error, Index, InternalError};
@@ -53,12 +54,13 @@ const MAX_FRAME_HEADER_SIZE: usize = 9;
 /// the channel *and* the BBQueue.
 pub fn extractor_writer_bbqueue(
     bbbuffers: &'_ mut Vec<BBBuffer>,
-    total_bbbuffer_capacity: usize,
+    total_bbbuffer_capacity: BBufferCapacity,
     channel_capacity: usize,
 ) -> (ExtractorBbqueueSender<'_>, WriterBbqueueReceiver<'_>) {
     let current_num_threads = rayon::current_num_threads();
-    let bbbuffer_capacity = total_bbbuffer_capacity.checked_div(current_num_threads).unwrap();
-    bbbuffers.resize_with(current_num_threads, || BBBuffer::new(bbbuffer_capacity));
+    let bbbuffer_capacity =
+        total_bbbuffer_capacity.by_thread(NonZeroUsize::new(current_num_threads).unwrap());
+    bbbuffers.resize_with(current_num_threads, || BBBuffer::new(bbbuffer_capacity.get()));
 
     let capacity = bbbuffers.first().unwrap().capacity();
     // 1. Due to fragmentation in the bbbuffer, we can only accept up to half the capacity in a single message.

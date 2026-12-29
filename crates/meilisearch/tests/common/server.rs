@@ -10,7 +10,7 @@ use actix_web::dev::ServiceResponse;
 use actix_web::http::StatusCode;
 use byte_unit::{Byte, Unit};
 use clap::Parser;
-use meilisearch::option::{IndexerOpts, MaxMemory, MaxThreads, Opt};
+use meilisearch::option::{CliMaxMemory, IndexerOpts, MaxThreads, Opt};
 use meilisearch::setup_meilisearch;
 use std::sync::LazyLock;
 use tempfile::TempDir;
@@ -542,7 +542,7 @@ pub fn default_settings(dir: impl AsRef<Path>) -> Opt {
         snapshot_dir: ".".into(),
         indexer_options: IndexerOpts {
             // memory has to be unlimited because several meilisearch are running in test context.
-            max_indexing_memory: MaxMemory::unlimited(),
+            max_indexing_memory: CliMaxMemory::unlimited(),
             skip_index_budget: true,
             // Having 2 threads makes the tests way faster
             max_indexing_threads: MaxThreads::from_str("2").unwrap(),

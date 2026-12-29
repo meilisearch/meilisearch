@@ -149,7 +149,7 @@ fn compute_prefix_edges(
             backward_proximity,
         )? {
             if !new_docids.is_empty() {
-                *docids |= new_docids;
+                *docids |= &*new_docids;
             }
         }
     }
@@ -181,7 +181,7 @@ fn compute_non_prefix_edges(
         ctx.get_db_word_pair_proximity_docids(Some(&universe), word1, word2, forward_proximity)?
     {
         if !new_docids.is_empty() {
-            *docids |= new_docids;
+            *docids |= &*new_docids;
         }
     }
     if backward_proximity >= 1 && left_phrase.is_none() && right_phrase.is_none() {
@@ -192,7 +192,7 @@ fn compute_non_prefix_edges(
             backward_proximity,
         )? {
             if !new_docids.is_empty() {
-                *docids |= new_docids;
+                *docids |= &*new_docids;
             }
         }
     }

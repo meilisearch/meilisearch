@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use heed::types::Bytes;
 use roaring::{MultiOps, RoaringBitmap};
 
@@ -178,7 +180,7 @@ impl State {
                 let word_position_docids = ctx
                     .get_db_word_position_docids(Some(universe), *word, bucketed_position)?
                     .unwrap_or_default();
-                candidates &= word_position_docids;
+                candidates &= &*word_position_docids;
                 if candidates.is_empty() {
                     return Ok(State::Empty(query_graph.clone()));
                 }
@@ -205,6 +207,7 @@ impl State {
                     .map(|word| -> Result<_> {
                         Ok(ctx
                             .get_db_word_fid_docids(Some(&candidates), *word, fid)?
+                            .map(Cow::into_owned) // TODO implement MultiOps for AsRef<RoaringBitmap> instead
                             .unwrap_or_default())
                     }),
             )?;

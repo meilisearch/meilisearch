@@ -6,7 +6,8 @@ pub(crate) use self::words_prefixes_fst::WordsPrefixesFst;
 pub use self::chat::ChatSettings;
 pub use self::clear_documents::ClearDocuments;
 pub use self::index_documents::{
-    DocumentAdditionResult, IndexDocumentsMethod, MissingDocumentPolicy,
+    merge_cbo_roaring_bitmaps_materialized, DocumentAdditionResult, IndexDocumentsMethod,
+    MergeDeladdBtreesetString, MergeDeladdCboRoaringBitmaps, MissingDocumentPolicy,
 };
 pub use self::indexer_config::{
     IndexerConfig, RuntimeTogglableFeatures, S3SnapshotOptions, StaticIndexerConfig,

@@ -144,7 +144,7 @@ fn main() {
                                 &mut wtxn,
                                 &index,
                                 &milli::ThreadPoolNoAbortBuilder::new().build().unwrap(),
-                                indexer_config.grenad_parameters(),
+                                indexer_config.max_memory(),
                                 &db_fields_ids_map,
                                 new_fields_ids_map,
                                 primary_key,

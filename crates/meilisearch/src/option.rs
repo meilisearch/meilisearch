@@ -14,6 +14,7 @@ use byte_unit::{Byte, ParseError, UnitType};
 use clap::Parser;
 use itertools::Itertools as _;
 use meilisearch_types::features::InstanceTogglableFeatures;
+use meilisearch_types::milli::update::new::indexer::MaxMemory;
 use meilisearch_types::milli::update::{
     EmbedderFailureModes, S3SnapshotOptions, StaticIndexerConfig,
 };
@@ -815,7 +816,7 @@ pub struct IndexerOpts {
     /// uses no more than two thirds of available memory.
     #[clap(long, env = MEILI_MAX_INDEXING_MEMORY, default_value_t)]
     #[serde(default)]
-    pub max_indexing_memory: MaxMemory,
+    pub max_indexing_memory: CliMaxMemory,
 
     /// Sets the maximum number of threads Meilisearch can use during indexation. By default, the
     /// indexer avoids using more than half of a machine's total processing units. This ensures
@@ -894,11 +895,12 @@ impl TryFrom<&IndexerOpts> for StaticIndexerConfig {
         Ok(Self {
             thread_pool,
             log_every_n: Some(DEFAULT_LOG_EVERY_N),
-            max_memory: max_indexing_memory.map(|b| b.as_u64() as usize),
+            max_memory: max_indexing_memory
+                .map(|b| MaxMemory::from_bytes(b.as_u64() as usize))
+                .unwrap_or(MaxMemory::unlimited()),
             max_threads: max_indexing_threads.0,
             max_positions_per_attributes: None,
             skip_index_budget: *skip_index_budget,
-            chunk_compression_type: Default::default(),
             chunk_compression_level: Default::default(),
             documents_chunk_size: Default::default(),
             max_nb_chunks: Default::default(),
@@ -1096,23 +1098,23 @@ impl TryFrom<S3SnapshotOpts> for S3SnapshotOptions {
 
 /// A type used to detect the max memory available and use 2/3 of it.
 #[derive(Debug, Clone, Copy, Deserialize, Serialize)]
-pub struct MaxMemory(Option<Byte>);
+pub struct CliMaxMemory(Option<Byte>);
 
-impl FromStr for MaxMemory {
+impl FromStr for CliMaxMemory {
     type Err = ParseError;
 
-    fn from_str(s: &str) -> Result<MaxMemory, Self::Err> {
-        Byte::from_str(s).map(Some).map(MaxMemory)
+    fn from_str(s: &str) -> Result<CliMaxMemory, Self::Err> {
+        Byte::from_str(s).map(Some).map(CliMaxMemory)
     }
 }
 
-impl Default for MaxMemory {
-    fn default() -> MaxMemory {
-        MaxMemory(total_memory_bytes().map(|bytes| bytes * 2 / 3).map(Byte::from_u64))
+impl Default for CliMaxMemory {
+    fn default() -> CliMaxMemory {
+        CliMaxMemory(total_memory_bytes().map(|bytes| bytes * 2 / 3).map(Byte::from_u64))
     }
 }
 
-impl fmt::Display for MaxMemory {
+impl fmt::Display for CliMaxMemory {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self.0 {
             Some(memory) => {
@@ -1123,7 +1125,7 @@ impl fmt::Display for MaxMemory {
     }
 }
 
-impl Deref for MaxMemory {
+impl Deref for CliMaxMemory {
     type Target = Option<Byte>;
 
     fn deref(&self) -> &Self::Target {
@@ -1131,7 +1133,7 @@ impl Deref for MaxMemory {
     }
 }
 
-impl MaxMemory {
+impl CliMaxMemory {
     pub fn unlimited() -> Self {
         Self(None)
     }

@@ -8,7 +8,7 @@ use maplit::{btreemap, hashset};
 
 use crate::progress::Progress;
 use crate::sharding::Shards;
-use crate::update::new::indexer;
+use crate::update::new::indexer::{self, MaxMemory};
 use crate::update::{
     IndexerConfig, MissingDocumentPolicy, RuntimeTogglableFeatures, Settings, StaticIndexerConfig,
 };
@@ -62,7 +62,10 @@ pub fn setup_search_index_with_criteria(criteria: &[Criterion], shards: Option<S
     wtxn.commit().unwrap();
 
     // index documents
-    let config = StaticIndexerConfig { max_memory: Some(10 * 1024 * 1024), ..Default::default() };
+    let config = StaticIndexerConfig {
+        max_memory: MaxMemory::from_bytes(10 * 1024 * 1024),
+        ..Default::default()
+    };
     let rtxn = index.read_txn().unwrap();
     let mut wtxn = index.write_txn().unwrap();
 
@@ -102,7 +105,7 @@ pub fn setup_search_index_with_criteria(criteria: &[Criterion], shards: Option<S
         &mut wtxn,
         &index,
         &crate::ThreadPoolNoAbortBuilder::new().build().unwrap(),
-        config.grenad_parameters(),
+        config.max_memory(),
         &db_fields_ids_map,
         new_fields_ids_map,
         primary_key,

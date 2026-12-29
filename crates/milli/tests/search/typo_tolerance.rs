@@ -220,7 +220,7 @@ fn test_typo_disabled_on_word() {
         &mut wtxn,
         &index,
         &milli::ThreadPoolNoAbortBuilder::new().build().unwrap(),
-        config.grenad_parameters(),
+        config.max_memory(),
         &db_fields_ids_map,
         new_fields_ids_map,
         primary_key,
