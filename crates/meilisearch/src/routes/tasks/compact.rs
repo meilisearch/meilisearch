@@ -6,6 +6,7 @@ use std::time::Duration;
 use actix_web::web::{self, Data};
 use actix_web::HttpResponse;
 use byte_unit::Byte;
+use index_scheduler::error::{HeedResultExt, IoResultExt};
 use index_scheduler::IndexScheduler;
 use meilisearch_types::error::ResponseError;
 use meilisearch_types::heed::CompactionOption;
@@ -101,6 +102,7 @@ pub async fn compact_task_queue(
         let wtxn = index_scheduler
             .env
             .write_txn()
+            .scheduler_context()
             .inspect_err(|e| error!(error = %e, "Error when running task queue compaction"))?;
 
         let outcome =
@@ -161,15 +163,26 @@ fn execute_task_queue_compaction(
 ) -> index_scheduler::Result<(u64, u64)> {
     let tasks_path = index_scheduler.env.path();
     let src_path = tasks_path.join("data.mdb");
-    let pre_size = std::fs::metadata(&src_path)?.len();
+    let pre_size = std::fs::metadata(&src_path)
+        .path_context(&src_path, "getting uncompacted size of db while compacting the task queue")?
+        .len();
 
-    let dest_path = TempPath::try_from_path(tasks_path.join("data.mdb.cpy"))?;
-    let dest_file = File::create(&dest_path)?;
+    let dest_path = tasks_path.join("data.mdb.cpy");
+    let dest_path = TempPath::try_from_path(&dest_path)
+        .path_context(&dest_path, "creating a temporary path while compacting the task queue")?;
+    let dest_file = File::create(&dest_path)
+        .path_context(&dest_path, "creating temporary file while compacting the task queue")?;
     let mut dest_file = tempfile::NamedTempFile::from_parts(dest_file, dest_path);
 
-    index_scheduler.env.copy_to_file(dest_file.as_file_mut(), CompactionOption::Enabled)?;
+    index_scheduler
+        .env
+        .copy_to_file(dest_file.as_file_mut(), CompactionOption::Enabled)
+        .scheduler_context()?;
     // reset the file position as specified in the heed documentation
-    dest_file.seek(SeekFrom::Start(0))?;
+    dest_file.seek(SeekFrom::Start(0)).path_context(
+        dest_file.path(),
+        "rewinding temporary file while compacting the task queue",
+    )?;
 
     let file = dest_file.persist(&src_path)?;
 

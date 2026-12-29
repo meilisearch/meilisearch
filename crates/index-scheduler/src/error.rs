@@ -13,41 +13,9 @@ use uuid::Uuid;
 
 use crate::TaskId;
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum DateField {
-    BeforeEnqueuedAt,
-    AfterEnqueuedAt,
-    BeforeStartedAt,
-    AfterStartedAt,
-    BeforeFinishedAt,
-    AfterFinishedAt,
-}
-
-impl Display for DateField {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            DateField::BeforeEnqueuedAt => write!(f, "beforeEnqueuedAt"),
-            DateField::AfterEnqueuedAt => write!(f, "afterEnqueuedAt"),
-            DateField::BeforeStartedAt => write!(f, "beforeStartedAt"),
-            DateField::AfterStartedAt => write!(f, "afterStartedAt"),
-            DateField::BeforeFinishedAt => write!(f, "beforeFinishedAt"),
-            DateField::AfterFinishedAt => write!(f, "afterFinishedAt"),
-        }
-    }
-}
-
-impl From<DateField> for Code {
-    fn from(date: DateField) -> Self {
-        match date {
-            DateField::BeforeEnqueuedAt => Code::InvalidTaskBeforeEnqueuedAt,
-            DateField::AfterEnqueuedAt => Code::InvalidTaskAfterEnqueuedAt,
-            DateField::BeforeStartedAt => Code::InvalidTaskBeforeStartedAt,
-            DateField::AfterStartedAt => Code::InvalidTaskAfterStartedAt,
-            DateField::BeforeFinishedAt => Code::InvalidTaskBeforeFinishedAt,
-            DateField::AfterFinishedAt => Code::InvalidTaskAfterFinishedAt,
-        }
-    }
-}
+pub use heed_error::{HeedContext, HeedErrorExt, HeedResultExt};
+pub use io_error::{IoContext, IoErrorExt, IoResultExt};
+pub use milli_error::{MilliErrorExt, MilliResultExt};
 
 #[allow(clippy::large_enum_variant)]
 #[derive(Error, Debug)]
@@ -69,6 +37,10 @@ pub enum Error {
         .0.iter().map(|s| format!("`{}`", s)).collect::<Vec<_>>().join(", ")
     )]
     SwapDuplicateIndexesFound(Vec<String>),
+    #[error("in {context} database: {error}")]
+    Heed { context: HeedContext, error: heed::Error },
+    #[error("{context} {error} while {operation}")]
+    Io { context: IoContext, error: std::io::Error, operation: &'static str },
     #[error("Index `{0}` not found.")]
     SwapIndexNotFound(String),
     #[error("Cannot rename `{0}` to `{1}` as the index already exists. Hint: You can remove `{1}` first and then do your remove.")]
@@ -146,8 +118,6 @@ pub enum Error {
     S3BucketError(rusty_s3::BucketError),
     #[error(transparent)]
     Dump(#[from] dump::Error),
-    #[error(transparent)]
-    Heed(#[from] heed::Error),
     #[error("{}", match .index_uid {
         Some(uid) if !uid.is_empty() => format!("Index `{}`: {error}", uid),
         _ => format!("{error}")
@@ -157,8 +127,6 @@ pub enum Error {
     ProcessBatchPanicked(String),
     #[error(transparent)]
     FileStore(#[from] file_store::Error),
-    #[error(transparent)]
-    IoError(#[from] std::io::Error),
     #[error(transparent)]
     Persist(#[from] tempfile::PersistError),
     #[error(transparent)]
@@ -196,8 +164,6 @@ pub enum Error {
         index_version: (u32, u32, u32),
         package_version: (u32, u32, u32),
     },
-    #[error(transparent)]
-    HeedTransaction(heed::Error),
 
     #[error("No network topology change task is currently enqueued or processing")]
     ImportTaskWithoutNetworkTask,
@@ -263,11 +229,9 @@ impl Error {
             | Error::S3XmlError(_)
             | Error::S3BucketError(_)
             | Error::Dump(_)
-            | Error::Heed(_)
             | Error::Milli { .. }
             | Error::ProcessBatchPanicked(_)
             | Error::FileStore(_)
-            | Error::IoError(_)
             | Error::Persist(_)
             | Error::FeatureNotEnabled(_)
             | Error::Export(_)
@@ -285,8 +249,9 @@ impl Error {
             | Error::IndexVersionMismatch { .. }
             | Error::RollbackFailed { .. }
             | Error::ReceiveImportFinishedUnknownRemote(_)
-            | Error::InvalidRemoteUrl { .. }
-            | Error::HeedTransaction(_) => false,
+            | Error::Heed { .. }
+            | Error::Io { .. }
+            | Error::InvalidRemoteUrl { .. } => false,
             #[cfg(test)]
             Error::PlannedFailure => false,
             Error::AuthenticationError(_) => false,
@@ -357,10 +322,7 @@ impl ErrorCode for Error {
             Error::Milli { error, .. } => error.error_code(),
             Error::ProcessBatchPanicked(_) => Code::Internal,
             Error::FromRemoteWhenExporting { .. } => Code::Internal,
-            Error::Heed(e) => e.error_code(),
-            Error::HeedTransaction(e) => e.error_code(),
             Error::FileStore(e) => e.error_code(),
-            Error::IoError(e) => e.error_code(),
             Error::Persist(e) => e.error_code(),
             Error::FeatureNotEnabled(_) => Code::FeatureNotEnabled,
 
@@ -375,7 +337,10 @@ impl ErrorCode for Error {
             Error::IndexSchedulerVersionMismatch { .. } => Code::Internal,
             Error::IndexVersionMismatch { .. } => Code::Internal,
             Error::CreateBatch(_) => Code::Internal,
+            Error::Io { context: _, error, operation: _ } => error.error_code(),
             Error::AuthenticationError(e) => e.error_code(),
+
+            Error::Heed { context: _, error } => error.error_code(),
 
             // This one should never be seen by the end user
             Error::AbortedTask => Code::Internal,
@@ -402,5 +367,288 @@ impl From<ReceiveImportFinishedError> for Error {
                 Error::ReceiveImportFinishedUnknownRemote(unknown)
             }
         }
+    }
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum DateField {
+    BeforeEnqueuedAt,
+    AfterEnqueuedAt,
+    BeforeStartedAt,
+    AfterStartedAt,
+    BeforeFinishedAt,
+    AfterFinishedAt,
+}
+
+impl Display for DateField {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            DateField::BeforeEnqueuedAt => write!(f, "beforeEnqueuedAt"),
+            DateField::AfterEnqueuedAt => write!(f, "afterEnqueuedAt"),
+            DateField::BeforeStartedAt => write!(f, "beforeStartedAt"),
+            DateField::AfterStartedAt => write!(f, "afterStartedAt"),
+            DateField::BeforeFinishedAt => write!(f, "beforeFinishedAt"),
+            DateField::AfterFinishedAt => write!(f, "afterFinishedAt"),
+        }
+    }
+}
+
+impl From<DateField> for Code {
+    fn from(date: DateField) -> Self {
+        match date {
+            DateField::BeforeEnqueuedAt => Code::InvalidTaskBeforeEnqueuedAt,
+            DateField::AfterEnqueuedAt => Code::InvalidTaskAfterEnqueuedAt,
+            DateField::BeforeStartedAt => Code::InvalidTaskBeforeStartedAt,
+            DateField::AfterStartedAt => Code::InvalidTaskAfterStartedAt,
+            DateField::BeforeFinishedAt => Code::InvalidTaskBeforeFinishedAt,
+            DateField::AfterFinishedAt => Code::InvalidTaskAfterFinishedAt,
+        }
+    }
+}
+
+mod heed_error {
+    use meilisearch_types::heed;
+    use meilisearch_types::milli;
+    use thiserror::Error;
+
+    use crate::error::MilliErrorExt as _;
+    use crate::Error;
+    use crate::IndexUid;
+
+    /// Describes the context associated to a heed error
+    ///
+    /// heed errors associated to an index are already turned into a milli error
+    #[derive(Error, Debug)]
+    pub enum HeedContext {
+        #[error("scheduler")]
+        Scheduler,
+        #[error("auth")]
+        Auth,
+    }
+
+    pub trait HeedResultExt<T> {
+        fn index_context<'a>(self, uid: impl IndexUid<'a>) -> Result<T, Error>;
+        fn scheduler_context(self) -> Result<T, Error>;
+        fn auth_context(self) -> Result<T, Error>;
+    }
+
+    impl<T> HeedResultExt<T> for Result<T, heed::Error> {
+        fn index_context<'a>(self, uid: impl IndexUid<'a>) -> Result<T, Error> {
+            self.map_err(|err| err.index_context(uid))
+        }
+
+        fn scheduler_context(self) -> Result<T, Error> {
+            self.map_err(|err| err.scheduler_context())
+        }
+
+        fn auth_context(self) -> Result<T, Error> {
+            self.map_err(|err| err.auth_context())
+        }
+    }
+
+    pub trait HeedErrorExt {
+        fn index_context<'a>(self, uid: impl IndexUid<'a>) -> Error;
+        fn scheduler_context(self) -> Error;
+        fn auth_context(self) -> Error;
+    }
+
+    impl HeedErrorExt for heed::Error {
+        fn index_context<'a>(self, uid: impl IndexUid<'a>) -> Error {
+            milli::Error::from(self).index_context(uid)
+        }
+
+        fn scheduler_context(self) -> Error {
+            Error::Heed { context: HeedContext::Scheduler, error: self }
+        }
+
+        fn auth_context(self) -> Error {
+            Error::Heed { context: HeedContext::Auth, error: self }
+        }
+    }
+}
+
+mod io_error {
+    use std::path::{Path, PathBuf};
+
+    use thiserror::Error;
+    use uuid::Uuid;
+
+    use crate::Error;
+
+    /// Describes the context associated to an IO error
+    #[derive(Error, Debug)]
+    pub enum IoContext {
+        #[error("while accessing path `{0}`:")]
+        Path(PathBuf),
+        #[error("while requesting url `{0}`:")]
+        Url(String),
+        #[error("while accessing paths source `{src}` and destination `{dst}`:")]
+        SrcDst { src: PathBuf, dst: PathBuf },
+        #[error("while accessing task content file with uuid `{uuid}`:")]
+        TaskContent { uuid: Uuid },
+        #[error("while accessing an unspecified resource:")]
+        Other,
+    }
+
+    pub trait IoErrorExt {
+        fn path_context(self, path: impl AsRef<Path>, operation: &'static str) -> Error;
+
+        fn move_path_context(
+            self,
+            src: impl AsRef<Path>,
+            dst: impl AsRef<Path>,
+            operation: &'static str,
+        ) -> Error;
+
+        fn http_context(self, url: impl AsRef<str>, operation: &'static str) -> Error;
+
+        fn task_update_context(self, uuid: Uuid, operation: &'static str) -> Error;
+
+        fn other_context(self, operation: &'static str) -> Error;
+    }
+
+    pub trait IoResultExt<T> {
+        fn path_context(self, path: impl AsRef<Path>, operation: &'static str) -> Result<T, Error>;
+
+        fn move_path_context(
+            self,
+            src: impl AsRef<Path>,
+            dst: impl AsRef<Path>,
+            operation: &'static str,
+        ) -> Result<T, Error>;
+
+        fn http_context(self, url: impl AsRef<str>, operation: &'static str) -> Result<T, Error>;
+
+        fn task_update_context(self, uuid: Uuid, operation: &'static str) -> Result<T, Error>;
+        fn other_context(self, operation: &'static str) -> Result<T, Error>;
+    }
+
+    impl IoErrorExt for std::io::Error {
+        fn path_context(self, path: impl AsRef<Path>, operation: &'static str) -> Error {
+            Error::Io {
+                context: IoContext::Path(path.as_ref().to_path_buf()),
+                error: self,
+                operation,
+            }
+        }
+
+        fn move_path_context(
+            self,
+            src: impl AsRef<Path>,
+            dst: impl AsRef<Path>,
+            operation: &'static str,
+        ) -> Error {
+            Error::Io {
+                context: IoContext::SrcDst {
+                    src: src.as_ref().to_path_buf(),
+                    dst: dst.as_ref().to_path_buf(),
+                },
+                error: self,
+                operation,
+            }
+        }
+
+        fn http_context(self, url: impl AsRef<str>, operation: &'static str) -> Error {
+            Error::Io { context: IoContext::Url(url.as_ref().to_owned()), error: self, operation }
+        }
+
+        fn task_update_context(self, uuid: Uuid, operation: &'static str) -> Error {
+            Error::Io { context: IoContext::TaskContent { uuid }, error: self, operation }
+        }
+
+        fn other_context(self, operation: &'static str) -> Error {
+            Error::Io { context: IoContext::Other, error: self, operation }
+        }
+    }
+
+    impl<T> IoResultExt<T> for Result<T, std::io::Error> {
+        fn path_context(self, path: impl AsRef<Path>, operation: &'static str) -> Result<T, Error> {
+            self.map_err(|err| err.path_context(path, operation))
+        }
+
+        fn move_path_context(
+            self,
+            src: impl AsRef<Path>,
+            dst: impl AsRef<Path>,
+            operation: &'static str,
+        ) -> Result<T, Error> {
+            self.map_err(|err| err.move_path_context(src, dst, operation))
+        }
+
+        fn http_context(self, url: impl AsRef<str>, operation: &'static str) -> Result<T, Error> {
+            self.map_err(|err| err.http_context(url, operation))
+        }
+
+        fn task_update_context(self, uuid: Uuid, operation: &'static str) -> Result<T, Error> {
+            self.map_err(|err| err.task_update_context(uuid, operation))
+        }
+
+        fn other_context(self, operation: &'static str) -> Result<T, Error> {
+            self.map_err(|err| err.other_context(operation))
+        }
+    }
+}
+
+mod milli_error {
+    use meilisearch_types::milli;
+
+    use crate::{Error, IndexUid};
+
+    pub trait MilliErrorExt {
+        fn index_context<'a>(self, uid: impl IndexUid<'a>) -> Error;
+    }
+
+    impl MilliErrorExt for milli::Error {
+        fn index_context<'a>(self, uid: impl IndexUid<'a>) -> Error {
+            Error::from_milli(self, Some(uid.uid().to_owned()))
+        }
+    }
+
+    impl MilliErrorExt for milli::UserError {
+        fn index_context<'a>(self, uid: impl IndexUid<'a>) -> Error {
+            milli::Error::from(self).index_context(uid)
+        }
+    }
+
+    impl MilliErrorExt for milli::InternalError {
+        fn index_context<'a>(self, uid: impl IndexUid<'a>) -> Error {
+            milli::Error::from(self).index_context(uid)
+        }
+    }
+
+    pub trait MilliResultExt<T> {
+        fn index_context<'a>(self, uid: impl IndexUid<'a>) -> Result<T, Error>;
+    }
+
+    impl<T, E> MilliResultExt<T> for Result<T, E>
+    where
+        E: MilliErrorExt,
+    {
+        fn index_context<'a>(self, uid: impl IndexUid<'a>) -> Result<T, Error> {
+            self.map_err(|err| err.index_context(uid))
+        }
+    }
+}
+
+/// Wrapper type used only for `create_database_and_commit` calls
+///
+/// This type hardcodes the `HeedContext` associated to a `heed::Error` so as to respect the bounds on the above mentioned function
+pub(crate) struct ErrorWithSchedulerHeedContext(pub Error);
+
+impl From<heed::Error> for ErrorWithSchedulerHeedContext {
+    fn from(value: heed::Error) -> Self {
+        ErrorWithSchedulerHeedContext(Error::Heed { context: HeedContext::Scheduler, error: value })
+    }
+}
+
+impl From<Error> for ErrorWithSchedulerHeedContext {
+    fn from(value: Error) -> Self {
+        ErrorWithSchedulerHeedContext(value)
+    }
+}
+
+impl From<ErrorWithSchedulerHeedContext> for Error {
+    fn from(ErrorWithSchedulerHeedContext(value): ErrorWithSchedulerHeedContext) -> Self {
+        value
     }
 }

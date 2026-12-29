@@ -13,7 +13,7 @@ pub enum AuthControllerError {
     ApiKeyAlreadyExists(String),
     #[error("cannot create index-scoped API key with global action `{0}`\n  - Hint: remove action `{0}` from the action list, or remove `indexes` to make the key global")]
     IndexScopedApiKeyWithGlobalAction(String),
-    #[error("Internal error: {0}")]
+    #[error("Internal error in authentication controller: {0}")]
     Internal(Box<dyn Error + Send + Sync + 'static>),
 }
 

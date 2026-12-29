@@ -100,6 +100,9 @@ use uuid::Uuid;
 use versioning::Versioning;
 
 use crate::dynamic_search_rules::DynamicSearchRules;
+use crate::error::{
+    ErrorWithSchedulerHeedContext, HeedResultExt, IoResultExt, MilliErrorExt as _, MilliResultExt,
+};
 use crate::index_mapper::IndexMapper;
 use crate::processing::ProcessingTasks;
 pub use crate::scheduler::ModifiedTasks;
@@ -323,9 +326,9 @@ impl IndexScheduler {
         } = self;
 
         let total_size = env.unnamed_database_stat().non_free_page_size()
-            + chat_settings.stat(rtxn)?.non_free_page_size()
-            + persisted.stat(rtxn)?.non_free_page_size()
-            + legacy_dsr.stat(rtxn)?.non_free_page_size();
+            + chat_settings.stat(rtxn).scheduler_context()?.non_free_page_size()
+            + persisted.stat(rtxn).scheduler_context()?.non_free_page_size()
+            + legacy_dsr.stat(rtxn).scheduler_context()?.non_free_page_size();
 
         let total_size = total_size as u64
             + version.used_size(rtxn)?
@@ -354,10 +357,14 @@ impl IndexScheduler {
         from_db_version: (u32, u32, u32),
         runtime: Option<tokio::runtime::Handle>,
     ) -> Result<Self> {
-        std::fs::create_dir_all(&options.tasks_path)?;
-        std::fs::create_dir_all(&options.update_file_path)?;
-        std::fs::create_dir_all(&options.indexes_path)?;
-        std::fs::create_dir_all(&options.dumps_path)?;
+        std::fs::create_dir_all(&options.tasks_path)
+            .path_context(&options.tasks_path, "creating task queue directory")?;
+        std::fs::create_dir_all(&options.update_file_path)
+            .path_context(&options.update_file_path, "creating update file directory")?;
+        std::fs::create_dir_all(&options.indexes_path)
+            .path_context(&options.indexes_path, "creating index directory")?;
+        std::fs::create_dir_all(&options.dumps_path)
+            .path_context(&options.dumps_path, "creating dump directory")?;
 
         if cfg!(windows) && options.enable_mdb_writemap {
             // programmer error if this happens: in normal use passing the option on Windows is an error in main
@@ -400,7 +407,7 @@ impl IndexScheduler {
                 .max_dbs(Self::nb_db())
                 .map_size(budget.task_db_size)
                 .open(&options.tasks_path)
-        }?;
+        }.scheduler_context()?;
 
         // We **must** start by upgrading the version because it'll also upgrade the required database before we can open them
 
@@ -443,36 +450,48 @@ impl IndexScheduler {
             }
         }
 
-        let wtxn = env.write_txn()?;
+        let wtxn = env.write_txn().scheduler_context()?;
         let databases = env
-            .create_databases_and_commit(wtxn, |dbo, wtxn| -> Result<_> {
-                let version = versioning::Versioning::new(dbo, wtxn, from_db_version)?;
-                let features = features::FeatureData::new(dbo, wtxn, options.instance_features)?;
-                let queue = Queue::new(dbo, wtxn, &options)?;
-                let index_mapper = IndexMapper::new(dbo, wtxn, &options, budget)?;
-                let chat_settings = dbo.create_database(wtxn, Some(db_name::CHAT_SETTINGS))?;
+            .create_databases_and_commit(
+                wtxn,
+                |dbo, wtxn| -> Result<_, ErrorWithSchedulerHeedContext> {
+                    let version = versioning::Versioning::new(dbo, wtxn, from_db_version)?;
+                    let features =
+                        features::FeatureData::new(dbo, wtxn, options.instance_features)?;
+                    let queue = Queue::new(dbo, wtxn, &options)?;
+                    let index_mapper = IndexMapper::new(dbo, wtxn, &options, budget)?;
+                    let chat_settings = dbo
+                        .create_database(wtxn, Some(db_name::CHAT_SETTINGS))
+                        .scheduler_context()?;
 
-                let persisted = dbo.create_database(wtxn, Some(db_name::PERSISTED))?;
-                let legacy_dsr = dbo.create_database(wtxn, Some(db_name::DYNAMIC_SEARCH_RULES))?;
+                    let persisted =
+                        dbo.create_database(wtxn, Some(db_name::PERSISTED)).scheduler_context()?;
+                    let legacy_dsr = dbo
+                        .create_database(wtxn, Some(db_name::DYNAMIC_SEARCH_RULES))
+                        .scheduler_context()?;
 
-                let webhooks_db = persisted.remap_data_type::<SerdeJson<Webhooks>>();
-                let mut webhooks = webhooks_db.get(wtxn, db_keys::WEBHOOKS)?.unwrap_or_default();
-                webhooks.with_cli(
-                    options.cli_webhook_url.clone(),
-                    options.cli_webhook_authorization.clone(),
-                );
+                    let webhooks_db = persisted.remap_data_type::<SerdeJson<Webhooks>>();
+                    let mut webhooks = webhooks_db
+                        .get(wtxn, db_keys::WEBHOOKS)
+                        .scheduler_context()?
+                        .unwrap_or_default();
+                    webhooks.with_cli(
+                        options.cli_webhook_url.clone(),
+                        options.cli_webhook_authorization.clone(),
+                    );
 
-                Ok(CommitOrAbort::<_, ()>::Commit(Databases {
-                    version,
-                    queue,
-                    index_mapper,
-                    persisted,
-                    legacy_dsr,
-                    features,
-                    chat_settings,
-                    webhooks,
-                }))
-            })?
+                    Ok(CommitOrAbort::<_, ()>::Commit(Databases {
+                        version,
+                        queue,
+                        index_mapper,
+                        persisted,
+                        legacy_dsr,
+                        features,
+                        chat_settings,
+                        webhooks,
+                    }))
+                },
+            )?
             .unwrap_commit();
 
         let Databases {
@@ -542,13 +561,13 @@ impl IndexScheduler {
     }
 
     fn read_txn(&self) -> Result<RoTxn<'_, WithoutTls>> {
-        self.env.read_txn().map_err(|e| e.into())
+        self.env.read_txn().scheduler_context()
     }
 
     /// Return `Ok(())` if the index scheduler is able to access one of its database.
     pub fn health(&self) -> Result<()> {
-        let rtxn = self.env.read_txn()?;
-        self.queue.batch_to_tasks_mapping.first(&rtxn)?;
+        let rtxn = self.read_txn()?;
+        self.queue.batch_to_tasks_mapping.first(&rtxn).scheduler_context()?;
         Ok(())
     }
 
@@ -678,7 +697,7 @@ impl IndexScheduler {
 
     /// Return the real database size (i.e.: The size **with** the free pages)
     pub fn size(&self) -> Result<u64> {
-        Ok(self.env.real_disk_size()?)
+        self.env.real_disk_size().scheduler_context()
     }
 
     /// Return the maximum possible database size
@@ -718,20 +737,20 @@ impl IndexScheduler {
     /// This function is not meant to be used outside of the index scheduler.
     pub(crate) fn user_index_unsecured(&self, name: &str) -> Result<Index> {
         let name = UserIndex::try_from_uid(name)?;
-        let rtxn = self.env.read_txn()?;
+        let rtxn = self.env.read_txn().scheduler_context()?;
         self.index_mapper.index(&rtxn, name)
     }
 
     /// Return the boolean referring if index exists.
     pub fn user_index_exists(&self, name: &str) -> Result<bool> {
         let name = UserIndex::try_from_uid(name)?;
-        let rtxn = self.env.read_txn()?;
+        let rtxn = self.env.read_txn().scheduler_context()?;
         self.index_mapper.index_exists(&rtxn, name)
     }
 
     /// Return the name of all indexes without opening them.
     pub fn user_index_names(&self) -> Result<Vec<String>> {
-        let rtxn = self.env.read_txn()?;
+        let rtxn = self.env.read_txn().scheduler_context()?;
         let res = self
             .index_mapper
             .index_names::<UserIndex>(&rtxn)?
@@ -757,7 +776,7 @@ impl IndexScheduler {
     where
         V: FromIterator<U>,
     {
-        let rtxn = self.env.read_txn()?;
+        let rtxn = self.read_txn()?;
         self.index_mapper.try_for_each_index::<U, V, UserIndex>(&rtxn, f)
     }
 
@@ -804,11 +823,11 @@ impl IndexScheduler {
         limit: usize,
     ) -> Result<(usize, Vec<String>)> {
         let rtxn = self.read_txn()?;
-        let total = self.chat_settings.len(&rtxn)?;
-        let mut iter = self.chat_settings.iter(&rtxn)?.skip(from);
+        let total = self.chat_settings.len(&rtxn).scheduler_context()?;
+        let mut iter = self.chat_settings.iter(&rtxn).scheduler_context()?.skip(from);
         iter.by_ref()
             .take(limit)
-            .map(|ret| ret.map_err(Error::from))
+            .map(|ret| ret.scheduler_context())
             .map(|ret| ret.map(|(uid, _)| uid.to_string()))
             .collect::<Result<Vec<_>, Error>>()
             .map(|ret| (total as usize, ret))
@@ -831,7 +850,7 @@ impl IndexScheduler {
     /// Return true iff there is at least one task associated with this index
     /// that is processing.
     pub fn is_index_processing(&self, index: &str) -> Result<bool> {
-        let rtxn = self.env.read_txn()?;
+        let rtxn = self.read_txn()?;
         let processing_tasks = self.processing_tasks.read().unwrap().processing.clone();
         let index_tasks = self.queue.tasks.index_tasks(&rtxn, index)?;
         let nbr_index_processing_tasks = processing_tasks.intersection_len(&index_tasks);
@@ -877,12 +896,12 @@ impl IndexScheduler {
     }
 
     pub fn set_task_network(&self, task_id: TaskId, network: DbTaskNetwork) -> Result<Task> {
-        let mut wtxn = self.env.write_txn()?;
+        let mut wtxn = self.env.write_txn().scheduler_context()?;
         let mut task =
             self.queue.tasks.get_task(&wtxn, task_id)?.ok_or(Error::TaskNotFound(task_id))?;
         task.network = Some(network);
-        self.queue.tasks.all_tasks.put(&mut wtxn, &task_id, &task)?;
-        wtxn.commit()?;
+        self.queue.tasks.all_tasks.put(&mut wtxn, &task_id, &task).scheduler_context()?;
+        wtxn.commit().scheduler_context()?;
         Ok(task)
     }
 
@@ -961,7 +980,7 @@ impl IndexScheduler {
         task_network: Option<TaskNetwork>,
         new_network: Option<Network>,
     ) -> Result<Task> {
-        let mut wtxn = self.env.write_txn()?;
+        let mut wtxn = self.env.write_txn().scheduler_context()?;
 
         // if the task doesn't delete or cancel anything and 40% of the task queue is full, we must refuse to enqueue the incoming task
         if !matches!(&kind, KindWithContent::TaskDeletion { tasks, .. } | KindWithContent::TaskCancelation { tasks, .. } if !tasks.is_empty())
@@ -1001,7 +1020,7 @@ impl IndexScheduler {
 
         let result = match new_network {
             Some(new_network) => self.put_network(wtxn, new_network),
-            None => wtxn.commit().map_err(Into::into),
+            None => wtxn.commit().scheduler_context(),
         };
 
         if let Err(e) = result {
@@ -1023,7 +1042,7 @@ impl IndexScheduler {
         remote_name: String,
         origin: Origin,
     ) -> Result<(), Error> {
-        let mut wtxn = self.env.write_txn()?;
+        let mut wtxn = self.env.write_txn().scheduler_context()?;
 
         let (task_uid, _) =
             self.update_network_task(&mut wtxn, &origin, |network_topology_change| {
@@ -1037,7 +1056,7 @@ impl IndexScheduler {
                 )?)
             })?;
 
-        wtxn.commit()?;
+        wtxn.commit().scheduler_context()?;
 
         // wake up the scheduler as the task state has changed
         self.scheduler
@@ -1054,13 +1073,13 @@ impl IndexScheduler {
         successful: bool,
         origin: Origin,
     ) -> Result<(), Error> {
-        let mut wtxn = self.env.write_txn()?;
+        let mut wtxn = self.env.write_txn().scheduler_context()?;
         let (task_uid, has_changed) =
             self.update_network_task(&mut wtxn, &origin, |network_topology_change| {
                 Ok(network_topology_change.receive_import_finished(&remote_name, successful)?)
             })?;
 
-        wtxn.commit()?;
+        wtxn.commit().scheduler_context()?;
 
         if has_changed {
             self.scheduler
@@ -1161,21 +1180,21 @@ impl IndexScheduler {
         date: Option<(OffsetDateTime, OffsetDateTime)>,
         shards: Option<Shards>,
     ) -> Result<Index> {
-        let wtxn = self.env.write_txn()?;
+        let wtxn = self.env.write_txn().scheduler_context()?;
         let index = self.index_mapper.create_index(wtxn, name, date, shards)?;
         Ok(index)
     }
 
     pub fn refresh_index_stats<'a>(&self, name: impl IndexUid<'a>) -> Result<()> {
-        let mut mapper_wtxn = self.env.write_txn()?;
+        let mut mapper_wtxn = self.env.write_txn().scheduler_context()?;
         let index = self.index_mapper.index(&mapper_wtxn, name)?;
-        let index_rtxn = index.read_txn()?;
+        let index_rtxn = index.read_txn().index_context(name)?;
 
-        let stats = crate::index_mapper::IndexStats::new(&index, &index_rtxn)
-            .map_err(|e| Error::from_milli(e, Some(name.uid().to_string())))?;
+        let stats =
+            crate::index_mapper::IndexStats::new(&index, &index_rtxn).index_context(name)?;
 
         self.index_mapper.store_stats_of(&mut mapper_wtxn, name, &stats)?;
-        mapper_wtxn.commit()?;
+        mapper_wtxn.commit().scheduler_context()?;
         Ok(())
     }
 
@@ -1306,7 +1325,7 @@ impl IndexScheduler {
     }
 
     pub fn put_runtime_features(&self, features: RuntimeTogglableFeatures) -> Result<()> {
-        let wtxn = self.env.write_txn().map_err(Error::HeedTransaction)?;
+        let wtxn = self.env.write_txn().scheduler_context()?;
         self.features.put_runtime_features(wtxn, features)?;
         Ok(())
     }
@@ -1335,10 +1354,10 @@ impl IndexScheduler {
 
     pub fn update_runtime_webhooks(&self, runtime: RuntimeWebhooks) -> Result<()> {
         let webhooks = Webhooks::from_runtime(runtime);
-        let mut wtxn = self.env.write_txn()?;
+        let mut wtxn = self.env.write_txn().scheduler_context()?;
         let webhooks_db = self.persisted.remap_data_type::<SerdeJson<Webhooks>>();
-        webhooks_db.put(&mut wtxn, db_keys::WEBHOOKS, &webhooks)?;
-        wtxn.commit()?;
+        webhooks_db.put(&mut wtxn, db_keys::WEBHOOKS, &webhooks).scheduler_context()?;
+        wtxn.commit().scheduler_context()?;
         self.webhooks.update_runtime(webhooks.into_runtime());
         Ok(())
     }
@@ -1356,9 +1375,9 @@ impl IndexScheduler {
         self.webhooks.get_runtime()
     }
 
-    pub fn embedders(
+    pub fn embedders<'a>(
         &self,
-        index_uid: String,
+        index_uid: impl IndexUid<'a>,
         embedding_configs: Vec<IndexEmbeddingConfig>,
     ) -> Result<RuntimeEmbedders> {
         let res: Result<_> = embedding_configs
@@ -1373,7 +1392,7 @@ impl IndexScheduler {
                     let document_template = prompt
                         .try_into()
                         .map_err(meilisearch_types::milli::Error::from)
-                        .map_err(|err| Error::from_milli(err, Some(index_uid.clone())))?;
+                        .index_context(index_uid)?;
 
                     let fragments = fragments
                         .into_inner()
@@ -1407,7 +1426,7 @@ impl IndexScheduler {
                             self.ip_policy().clone(),
                         )
                         .map_err(meilisearch_types::milli::vector::Error::from)
-                        .map_err(|err| Error::from_milli(err.into(), Some(index_uid.clone())))?,
+                        .map_err(|err| milli::Error::from(err).index_context(index_uid))?,
                     );
                     {
                         let mut embedders = self.embedders.write().unwrap();
@@ -1429,27 +1448,32 @@ impl IndexScheduler {
     }
 
     pub fn chat_settings(&self, uid: &str) -> Result<Option<ChatCompletionSettings>> {
-        let rtxn = self.env.read_txn()?;
-        self.chat_settings.get(&rtxn, uid).map_err(Into::into)
+        let rtxn = self.read_txn()?;
+        self.chat_settings.get(&rtxn, uid).scheduler_context()
     }
 
     /// Return true if chat workspace exists.
     pub fn chat_workspace_exists(&self, name: &str) -> Result<bool> {
-        let rtxn = self.env.read_txn()?;
-        Ok(self.chat_settings.remap_data_type::<DecodeIgnore>().get(&rtxn, name)?.is_some())
+        let rtxn = self.read_txn()?;
+        Ok(self
+            .chat_settings
+            .remap_data_type::<DecodeIgnore>()
+            .get(&rtxn, name)
+            .scheduler_context()?
+            .is_some())
     }
 
     pub fn put_chat_settings(&self, uid: &str, settings: &ChatCompletionSettings) -> Result<()> {
-        let mut wtxn = self.env.write_txn()?;
-        self.chat_settings.put(&mut wtxn, uid, settings)?;
-        wtxn.commit()?;
+        let mut wtxn = self.env.write_txn().scheduler_context()?;
+        self.chat_settings.put(&mut wtxn, uid, settings).scheduler_context()?;
+        wtxn.commit().scheduler_context()?;
         Ok(())
     }
 
     pub fn delete_chat_settings(&self, uid: &str) -> Result<bool> {
-        let mut wtxn = self.env.write_txn()?;
-        let deleted = self.chat_settings.delete(&mut wtxn, uid)?;
-        wtxn.commit()?;
+        let mut wtxn = self.env.write_txn().scheduler_context()?;
+        let deleted = self.chat_settings.delete(&mut wtxn, uid).scheduler_context()?;
+        wtxn.commit().scheduler_context()?;
         Ok(deleted)
     }
 }

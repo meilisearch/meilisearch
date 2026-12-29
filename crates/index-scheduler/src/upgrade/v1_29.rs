@@ -4,6 +4,7 @@ use meilisearch_types::heed::types::{SerdeJson, Str};
 use meilisearch_types::heed::{DatabaseOpener, RwTxn, WithoutTls};
 use serde::{Deserialize, Serialize};
 
+use crate::error::HeedResultExt;
 use crate::Result;
 
 /// Database const names for the `FeatureData`.
@@ -37,11 +38,12 @@ pub struct Remote {
 }
 
 pub fn get_network(dbo: &DatabaseOpener<WithoutTls>, wtxn: &RwTxn) -> Result<Option<Network>> {
-    let Some(network_db) =
-        dbo.open_database::<Str, SerdeJson<Network>>(wtxn, Some(db_name::EXPERIMENTAL_FEATURES))?
+    let Some(network_db) = dbo
+        .open_database::<Str, SerdeJson<Network>>(wtxn, Some(db_name::EXPERIMENTAL_FEATURES))
+        .scheduler_context()?
     else {
         return Ok(None);
     };
 
-    Ok(network_db.get(wtxn, db_keys::NETWORK)?)
+    network_db.get(wtxn, db_keys::NETWORK).scheduler_context()
 }

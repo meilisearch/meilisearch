@@ -10,6 +10,7 @@ use roaring::{MultiOps, RoaringBitmap};
 use time::OffsetDateTime;
 
 use super::{Query, Queue};
+use crate::error::HeedResultExt;
 use crate::processing::ProcessingTasks;
 use crate::utils::{
     insert_task_datetime, keep_ids_within_datetimes, map_bound,
@@ -70,13 +71,13 @@ impl<'e> BatchQueue<'e> {
         let Self { all_batches, status, kind, index_tasks, enqueued_at, started_at, finished_at } =
             self;
         let total_size: usize = [
-            all_batches.stat(rtxn)?,
-            status.stat(rtxn)?,
-            kind.stat(rtxn)?,
-            index_tasks.stat(rtxn)?,
-            enqueued_at.stat(rtxn)?,
-            started_at.stat(rtxn)?,
-            finished_at.stat(rtxn)?,
+            all_batches.stat(rtxn).scheduler_context()?,
+            status.stat(rtxn).scheduler_context()?,
+            kind.stat(rtxn).scheduler_context()?,
+            index_tasks.stat(rtxn).scheduler_context()?,
+            enqueued_at.stat(rtxn).scheduler_context()?,
+            started_at.stat(rtxn).scheduler_context()?,
+            finished_at.stat(rtxn).scheduler_context()?,
         ]
         .iter()
         .map(meilisearch_types::heed::DatabaseStat::non_free_page_size)
@@ -90,13 +91,23 @@ impl<'e> BatchQueue<'e> {
         wtxn: &mut RwTxn<'e>,
     ) -> Result<Self> {
         Ok(Self {
-            all_batches: dbo.create_database(wtxn, Some(db_name::ALL_BATCHES))?,
-            status: dbo.create_database(wtxn, Some(db_name::BATCH_STATUS))?,
-            kind: dbo.create_database(wtxn, Some(db_name::BATCH_KIND))?,
-            index_tasks: dbo.create_database(wtxn, Some(db_name::BATCH_INDEX_TASKS))?,
-            enqueued_at: dbo.create_database(wtxn, Some(db_name::BATCH_ENQUEUED_AT))?,
-            started_at: dbo.create_database(wtxn, Some(db_name::BATCH_STARTED_AT))?,
-            finished_at: dbo.create_database(wtxn, Some(db_name::BATCH_FINISHED_AT))?,
+            all_batches: dbo
+                .create_database(wtxn, Some(db_name::ALL_BATCHES))
+                .scheduler_context()?,
+            status: dbo.create_database(wtxn, Some(db_name::BATCH_STATUS)).scheduler_context()?,
+            kind: dbo.create_database(wtxn, Some(db_name::BATCH_KIND)).scheduler_context()?,
+            index_tasks: dbo
+                .create_database(wtxn, Some(db_name::BATCH_INDEX_TASKS))
+                .scheduler_context()?,
+            enqueued_at: dbo
+                .create_database(wtxn, Some(db_name::BATCH_ENQUEUED_AT))
+                .scheduler_context()?,
+            started_at: dbo
+                .create_database(wtxn, Some(db_name::BATCH_STARTED_AT))
+                .scheduler_context()?,
+            finished_at: dbo
+                .create_database(wtxn, Some(db_name::BATCH_FINISHED_AT))
+                .scheduler_context()?,
         })
     }
 
@@ -108,18 +119,19 @@ impl<'e> BatchQueue<'e> {
         Ok(self
             .all_batches
             .remap_data_type::<DecodeIgnore>()
-            .last(rtxn)?
+            .last(rtxn)
+            .scheduler_context()?
             .map(|(k, _)| k + 1)
             .unwrap_or_default())
     }
 
     pub(crate) fn get_batch(&self, rtxn: &RoTxn, batch_id: BatchId) -> Result<Option<Batch>> {
-        Ok(self.all_batches.get(rtxn, &batch_id)?)
+        self.all_batches.get(rtxn, &batch_id).scheduler_context()
     }
 
     /// Returns the whole set of batches that belongs to this index.
     pub(crate) fn index_batches(&self, rtxn: &RoTxn, index: &str) -> Result<RoaringBitmap> {
-        Ok(self.index_tasks.get(rtxn, index)?.unwrap_or_default())
+        Ok(self.index_tasks.get(rtxn, index).scheduler_context()?.unwrap_or_default())
     }
 
     pub(crate) fn update_index(
@@ -131,16 +143,16 @@ impl<'e> BatchQueue<'e> {
         let mut batches = self.index_batches(wtxn, index)?;
         f(&mut batches);
         if batches.is_empty() {
-            self.index_tasks.delete(wtxn, index)?;
+            self.index_tasks.delete(wtxn, index).scheduler_context()?;
         } else {
-            self.index_tasks.put(wtxn, index, &batches)?;
+            self.index_tasks.put(wtxn, index, &batches).scheduler_context()?;
         }
 
         Ok(())
     }
 
     pub(crate) fn get_status(&self, rtxn: &RoTxn, status: Status) -> Result<RoaringBitmap> {
-        Ok(self.status.get(rtxn, &status)?.unwrap_or_default())
+        Ok(self.status.get(rtxn, &status).scheduler_context()?.unwrap_or_default())
     }
 
     pub(crate) fn put_status(
@@ -150,9 +162,9 @@ impl<'e> BatchQueue<'e> {
         bitmap: &RoaringBitmap,
     ) -> Result<()> {
         if bitmap.is_empty() {
-            self.status.delete(wtxn, &status)?;
+            self.status.delete(wtxn, &status).scheduler_context()?;
         } else {
-            self.status.put(wtxn, &status, bitmap)?;
+            self.status.put(wtxn, &status, bitmap).scheduler_context()?;
         }
         Ok(())
     }
@@ -171,7 +183,7 @@ impl<'e> BatchQueue<'e> {
     }
 
     pub(crate) fn get_kind(&self, rtxn: &RoTxn, kind: Kind) -> Result<RoaringBitmap> {
-        Ok(self.kind.get(rtxn, &kind)?.unwrap_or_default())
+        Ok(self.kind.get(rtxn, &kind).scheduler_context()?.unwrap_or_default())
     }
 
     pub(crate) fn put_kind(
@@ -180,7 +192,7 @@ impl<'e> BatchQueue<'e> {
         kind: Kind,
         bitmap: &RoaringBitmap,
     ) -> Result<()> {
-        Ok(self.kind.put(wtxn, &kind, bitmap)?)
+        self.kind.put(wtxn, &kind, bitmap).scheduler_context()
     }
 
     pub(crate) fn update_kind(
@@ -196,23 +208,25 @@ impl<'e> BatchQueue<'e> {
     }
 
     pub(crate) fn write_batch(&self, wtxn: &mut RwTxn, batch: ProcessingBatch) -> Result<()> {
-        let old_batch = self.all_batches.get(wtxn, &batch.uid)?;
+        let old_batch = self.all_batches.get(wtxn, &batch.uid).scheduler_context()?;
 
-        self.all_batches.put(
-            wtxn,
-            &batch.uid,
-            &Batch {
-                uid: batch.uid,
-                progress: None,
-                details: batch.details,
-                stats: batch.stats,
-                embedder_stats: batch.embedder_stats.as_ref().into(),
-                started_at: batch.started_at,
-                finished_at: batch.finished_at,
-                enqueued_at: batch.enqueued_at,
-                stop_reason: batch.reason.to_string(),
-            },
-        )?;
+        self.all_batches
+            .put(
+                wtxn,
+                &batch.uid,
+                &Batch {
+                    uid: batch.uid,
+                    progress: None,
+                    details: batch.details,
+                    stats: batch.stats,
+                    embedder_stats: batch.embedder_stats.as_ref().into(),
+                    started_at: batch.started_at,
+                    finished_at: batch.finished_at,
+                    enqueued_at: batch.enqueued_at,
+                    stop_reason: batch.reason.to_string(),
+                },
+            )
+            .scheduler_context()?;
 
         // Update the statuses
         if let Some(ref old_batch) = old_batch {
@@ -614,9 +628,9 @@ impl Queue<'_> {
             let mut valid_indexes = RoaringBitmap::new();
             let mut forbidden_indexes = RoaringBitmap::new();
 
-            let all_indexes_iter = self.batches.index_tasks.iter(rtxn)?;
+            let all_indexes_iter = self.batches.index_tasks.iter(rtxn).scheduler_context()?;
             for result in all_indexes_iter {
-                let (index, index_tasks) = result?;
+                let (index, index_tasks) = result.scheduler_context()?;
                 if filters.is_index_authorized(index) {
                     valid_indexes |= index_tasks;
                 } else {

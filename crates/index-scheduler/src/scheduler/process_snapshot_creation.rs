@@ -8,6 +8,9 @@ use meilisearch_types::milli::progress::{Progress, VariableNameStep};
 use meilisearch_types::tasks::{Status, Task};
 use meilisearch_types::{compression, VERSION_FILE_NAME};
 
+use crate::error::{
+    ErrorWithSchedulerHeedContext, HeedResultExt, IoResultExt, MilliErrorExt as _, MilliResultExt,
+};
 use crate::heed::EnvOpenOptions;
 use crate::processing::{AtomicUpdateFileStep, SnapshotCreationProgress};
 use crate::queue::TaskQueue;
@@ -31,58 +34,67 @@ unsafe fn remove_tasks(
     let env = env_options
         .max_dbs(TaskQueue::nb_db())
         .map_size(clamp_to_page_size(index_base_map_size))
-        .open(dst)?;
-    let wtxn = env.write_txn()?;
-    env.create_databases_and_commit(wtxn, |dbo, wtxn| -> Result<_> {
-        let task_queue = TaskQueue::new(dbo, wtxn)?;
+        .open(dst)
+        .scheduler_context()?;
+    let wtxn = env.write_txn().scheduler_context()?;
+    env.create_databases_and_commit(
+        wtxn,
+        |dbo, wtxn| -> Result<_, ErrorWithSchedulerHeedContext> {
+            let task_queue = TaskQueue::new(dbo, wtxn).scheduler_context()?;
 
-        // Destructuring to ensure the code below gets updated if a database gets added in the future.
-        let TaskQueue {
-            all_tasks,
-            status,
-            kind,
-            index_tasks: _, // snapshot creation tasks are not index tasks
-            canceled_by,
-            enqueued_at,
-            started_at,
-            finished_at,
-        } = task_queue;
+            // Destructuring to ensure the code below gets updated if a database gets added in the future.
+            let TaskQueue {
+                all_tasks,
+                status,
+                kind,
+                index_tasks: _, // snapshot creation tasks are not index tasks
+                canceled_by,
+                enqueued_at,
+                started_at,
+                finished_at,
+            } = task_queue;
 
-        for task in tasks {
-            all_tasks.delete(wtxn, &task.uid)?;
+            for task in tasks {
+                all_tasks.delete(wtxn, &task.uid).scheduler_context()?;
 
-            let mut tasks = status.get(wtxn, &task.status)?.unwrap_or_default();
-            tasks.remove(task.uid);
-            status.put(wtxn, &task.status, &tasks)?;
-
-            let mut tasks = kind.get(wtxn, &task.kind.as_kind())?.unwrap_or_default();
-            tasks.remove(task.uid);
-            kind.put(wtxn, &task.kind.as_kind(), &tasks)?;
-
-            canceled_by.delete(wtxn, &task.uid)?;
-
-            let timestamp = task.enqueued_at.unix_timestamp_nanos();
-            let mut tasks = enqueued_at.get(wtxn, &timestamp)?.unwrap_or_default();
-            tasks.remove(task.uid);
-            enqueued_at.put(wtxn, &timestamp, &tasks)?;
-
-            if let Some(task_started_at) = task.started_at {
-                let timestamp = task_started_at.unix_timestamp_nanos();
-                let mut tasks = started_at.get(wtxn, &timestamp)?.unwrap_or_default();
+                let mut tasks =
+                    status.get(wtxn, &task.status).scheduler_context()?.unwrap_or_default();
                 tasks.remove(task.uid);
-                started_at.put(wtxn, &timestamp, &tasks)?;
+                status.put(wtxn, &task.status, &tasks).scheduler_context()?;
+
+                let mut tasks =
+                    kind.get(wtxn, &task.kind.as_kind()).scheduler_context()?.unwrap_or_default();
+                tasks.remove(task.uid);
+                kind.put(wtxn, &task.kind.as_kind(), &tasks).scheduler_context()?;
+
+                canceled_by.delete(wtxn, &task.uid).scheduler_context()?;
+
+                let timestamp = task.enqueued_at.unix_timestamp_nanos();
+                let mut tasks =
+                    enqueued_at.get(wtxn, &timestamp).scheduler_context()?.unwrap_or_default();
+                tasks.remove(task.uid);
+                enqueued_at.put(wtxn, &timestamp, &tasks).scheduler_context()?;
+
+                if let Some(task_started_at) = task.started_at {
+                    let timestamp = task_started_at.unix_timestamp_nanos();
+                    let mut tasks =
+                        started_at.get(wtxn, &timestamp).scheduler_context()?.unwrap_or_default();
+                    tasks.remove(task.uid);
+                    started_at.put(wtxn, &timestamp, &tasks).scheduler_context()?;
+                }
+
+                if let Some(task_finished_at) = task.finished_at {
+                    let timestamp = task_finished_at.unix_timestamp_nanos();
+                    let mut tasks =
+                        finished_at.get(wtxn, &timestamp).scheduler_context()?.unwrap_or_default();
+                    tasks.remove(task.uid);
+                    finished_at.put(wtxn, &timestamp, &tasks).scheduler_context()?;
+                }
             }
 
-            if let Some(task_finished_at) = task.finished_at {
-                let timestamp = task_finished_at.unix_timestamp_nanos();
-                let mut tasks = finished_at.get(wtxn, &timestamp)?.unwrap_or_default();
-                tasks.remove(task.uid);
-                finished_at.put(wtxn, &timestamp, &tasks)?;
-            }
-        }
-
-        Ok(CommitOrAbort::<_, ()>::Commit(()))
-    })?
+            Ok(CommitOrAbort::<_, ()>::Commit(()))
+        },
+    )?
     .unwrap_commit();
 
     Ok(())
@@ -118,12 +130,15 @@ impl IndexScheduler {
         progress: Progress,
         mut tasks: Vec<Task>,
     ) -> Result<Vec<Task>, Error> {
-        fs::create_dir_all(&self.scheduler.snapshots_path)?;
-        let temp_snapshot_dir = tempfile::tempdir()?;
+        fs::create_dir_all(&self.scheduler.snapshots_path)
+            .path_context(&self.scheduler.snapshots_path, "creating snapshot directory")?;
+        let temp_snapshot_dir =
+            tempfile::tempdir().other_context("creating a temporary snapshot directory")?;
 
         // 1. Snapshot the version file.
         let dst = temp_snapshot_dir.path().join(VERSION_FILE_NAME);
-        fs::copy(&self.scheduler.version_file_path, dst)?;
+        fs::copy(&self.scheduler.version_file_path, &dst)
+            .path_context(&dst, "copying version file to snapshot")?;
 
         // 2. Snapshot the index-scheduler LMDB env
         //
@@ -140,8 +155,11 @@ impl IndexScheduler {
         // 2.1 First copy the LMDB env of the index-scheduler
         progress.update_progress(SnapshotCreationProgress::SnapshotTheIndexScheduler);
         let dst = temp_snapshot_dir.path().join("tasks");
-        fs::create_dir_all(&dst)?;
-        self.env.copy_to_path(dst.join("data.mdb"), CompactionOption::Enabled)?;
+        fs::create_dir_all(&dst)
+            .path_context(&dst, "creating `tasks` subdirectory in snapshots temporary directory")?;
+        self.env
+            .copy_to_path(dst.join("data.mdb"), CompactionOption::Enabled)
+            .scheduler_context()?;
 
         // 2.2 Remove the current snapshot tasks
         //
@@ -156,11 +174,14 @@ impl IndexScheduler {
         }
 
         // 2.3 Create a read transaction on the index-scheduler
-        let rtxn = self.env.read_txn()?;
+        let rtxn = self.read_txn()?;
 
         // 2.4 Create the update files directory
         let update_files_dir = temp_snapshot_dir.path().join(UPDATE_FILES_DIR_NAME);
-        fs::create_dir_all(&update_files_dir)?;
+        fs::create_dir_all(&update_files_dir).path_context(
+            &update_files_dir,
+            "creating the update file directory in snapshots temporary directory",
+        )?;
 
         // 2.5 Only copy the update files of the enqueued tasks
         progress.update_progress(SnapshotCreationProgress::SnapshotTheUpdateFiles);
@@ -179,7 +200,11 @@ impl IndexScheduler {
             if let Some(content_uuid) = task.content_uuid() {
                 let src = self.queue.file_store.update_path(content_uuid);
                 let dst = update_files_dir.join(content_uuid.to_string());
-                fs::copy(src, dst)?;
+                fs::copy(&src, &dst).move_path_context(
+                    &src,
+                    &dst,
+                    "copying task update file during snapshot creation",
+                )?;
             }
             atomic.fetch_add(1, Ordering::Relaxed);
         }
@@ -198,21 +223,19 @@ impl IndexScheduler {
             let index = self.index_mapper.index(&rtxn, name)?;
 
             let uuid = self.index_mapper.index_uuid(&rtxn, name)?.ok_or_else(|| {
-                Error::from_milli(
-                    meilisearch_types::milli::InternalError::DatabaseMissingEntry {
-                        db_name: "index_mapping",
-                        key: None,
-                    }
-                    .into(),
-                    Some(name.uid().to_string()),
-                )
+                meilisearch_types::milli::InternalError::DatabaseMissingEntry {
+                    db_name: "index_mapping",
+                    key: None,
+                }
+                .index_context(name)
             })?;
 
             let dst = temp_snapshot_dir.path().join("indexes").join(uuid.to_string());
-            fs::create_dir_all(&dst)?;
+            fs::create_dir_all(&dst)
+                .path_context(&dst, "creating index directory during snapshot creation")?;
             index
                 .copy_to_path(dst.join("data.mdb"), CompactionOption::Enabled)
-                .map_err(|e| Error::from_milli(e, Some(name.uid().to_string())))?;
+                .index_context(name)?;
         }
 
         drop(rtxn);
@@ -220,8 +243,12 @@ impl IndexScheduler {
         // 4. Snapshot the auth LMDB env
         progress.update_progress(SnapshotCreationProgress::SnapshotTheApiKeys);
         let dst = temp_snapshot_dir.path().join("auth");
-        fs::create_dir_all(&dst)?;
-        self.scheduler.auth_env.copy_to_path(dst.join("data.mdb"), CompactionOption::Enabled)?;
+        fs::create_dir_all(&dst)
+            .path_context(&dst, "creating auth directory during snapshot creation")?;
+        self.scheduler
+            .auth_env
+            .copy_to_path(dst.join("data.mdb"), CompactionOption::Enabled)
+            .auth_context()?;
 
         // 5. Copy and tarball the flat snapshot
         progress.update_progress(SnapshotCreationProgress::CreateTheTarball);
@@ -233,12 +260,19 @@ impl IndexScheduler {
 
         // 5.2 Tarball the content of the snapshot in a tempfile with a .snapshot extension
         let snapshot_path = self.scheduler.snapshots_path.join(format!("{}.snapshot", db_name));
-        let temp_snapshot_file = tempfile::NamedTempFile::new_in(&self.scheduler.snapshots_path)?;
+        let temp_snapshot_file = tempfile::NamedTempFile::new_in(&self.scheduler.snapshots_path)
+            .path_context(
+                &self.scheduler.snapshots_path,
+                "creating a temporary file in the snapshot directory",
+            )?;
         compression::to_tar_gz(temp_snapshot_dir.path(), temp_snapshot_file.path())?;
-        let file = temp_snapshot_file.persist(snapshot_path)?;
+        let file = temp_snapshot_file.persist(&snapshot_path)?;
 
         // 5.3 Change the permission to make the snapshot readonly
-        let mut permissions = file.metadata()?.permissions();
+        let mut permissions = file
+            .metadata()
+            .path_context(&snapshot_path, "getting the permissions of the snapshot")?
+            .permissions();
         permissions.set_readonly(true);
         #[cfg(unix)]
         {
@@ -248,7 +282,8 @@ impl IndexScheduler {
             permissions.set_mode(0b100100100);
         }
 
-        file.set_permissions(permissions)?;
+        file.set_permissions(permissions)
+            .path_context(&snapshot_path, "setting the snapshot as read-only")?;
 
         for task in &mut tasks {
             task.status = Status::Succeeded;

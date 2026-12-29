@@ -6,9 +6,11 @@
 use meilisearch_types::dynamic_search_rules::{
     DynamicSearchRule, DynamicSearchRuleTarget, RuleUid, Targets,
 };
+use meilisearch_types::index_uid::DsrIndex;
 use meilisearch_types::tasks::KindWithContent;
 
-use crate::{Error, Result};
+use crate::error::{HeedResultExt, MilliResultExt};
+use crate::Result;
 
 use super::DynamicSearchRules;
 
@@ -18,7 +20,7 @@ impl<'a> DynamicSearchRules<'a> {
         target_rule_uid: &RuleUid,
     ) -> Result<Option<DynamicSearchRuleTarget>> {
         let current = self.get(target_rule_uid)?;
-        let rtxn = self.index_scheduler.env.read_txn()?;
+        let rtxn = self.index_scheduler.env.read_txn().scheduler_context()?;
         let tasks_by_status = self
             .index_scheduler
             .queue
@@ -122,7 +124,7 @@ impl<'a> DynamicSearchRules<'a> {
     }
 
     pub fn targets(&self) -> Result<Targets> {
-        let rtxn = self.index_scheduler.env.read_txn()?;
+        let rtxn = self.index_scheduler.env.read_txn().scheduler_context()?;
         let tasks_by_status = self
             .index_scheduler
             .queue
@@ -147,13 +149,11 @@ impl<'a> DynamicSearchRules<'a> {
         }
 
         let milli = self.milli_dsrs()?;
-        let from_milli = |err| Error::from_milli(err, None);
-
         let in_db = |rule_id: &str| -> Result<bool> {
             let Some(dsrs) = milli.as_ref() else {
                 return Ok(false);
             };
-            dsrs.exists(rule_id).map_err(from_milli)
+            dsrs.exists(rule_id).index_context(DsrIndex)
         };
 
         for task_id in tasks {
