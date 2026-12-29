@@ -8,19 +8,14 @@ pub struct MiniString {
 }
 
 impl MiniString {
-    pub fn new(s: &str) -> Option<MiniString> {
+    pub fn new(s: &[u8]) -> Option<MiniString> {
         if s.len() > MAX_LENGTH {
             None
         } else {
             let mut data: [u8; _] = Default::default();
-            data[..s.len()].copy_from_slice(s.as_bytes());
+            data[..s.len()].copy_from_slice(s);
             Some(MiniString { length: s.len() as u8, data })
         }
-    }
-
-    #[inline]
-    pub fn as_str(&self) -> &str {
-        unsafe { std::str::from_utf8_unchecked(self.as_bytes()) }
     }
 
     #[inline]
@@ -32,12 +27,6 @@ impl MiniString {
 impl AsRef<[u8]> for MiniString {
     fn as_ref(&self) -> &[u8] {
         self.as_bytes()
-    }
-}
-
-impl AsRef<str> for MiniString {
-    fn as_ref(&self) -> &str {
-        self.as_str()
     }
 }
 
