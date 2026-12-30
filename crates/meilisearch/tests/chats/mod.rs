@@ -131,6 +131,50 @@ async fn chat_completions_without_master_key_and_authorization_header() {
     );
 }
 
+/// A non-streamed request on an instance without a master key or an `Authorization` header
+/// must take the explicit unimplemented response path instead of panicking or contacting
+/// the configured LLM.
+///
+/// `non_streamed_chat` currently returns before it reads the optional bearer token, so this
+/// guards the routing behavior while that branch remains unimplemented.
+#[actix_rt::test]
+async fn chat_completions_non_streamed_without_master_key_and_authorization_header() {
+    let mock_server = MockServer::start().await;
+    // `Server::new()` does not configure a master key.
+    let server = Server::new().await;
+    configure_chat_workspace(&server, &mock_server).await;
+
+    // Deliberately do not set an `Authorization` header and explicitly select the
+    // non-streamed path.
+    let (response, code) = server
+        .service
+        .post(
+            "/chats/my-workspace/chat/completions",
+            json!({
+                "model": "gpt-4o-mini",
+                "stream": false,
+                "messages": [{ "role": "user", "content": "hello" }],
+            }),
+        )
+        .await;
+    assert_eq!(
+        501, code,
+        "a non-streamed chat request must return the explicit unimplemented error: {response}"
+    );
+    assert_eq!(
+        "unimplemented_non_streaming_chat_completions", response["code"],
+        "unexpected error response: {response}"
+    );
+    assert_eq!(
+        "Non-streamed chat completions is not implemented", response["message"],
+        "unexpected error response: {response}"
+    );
+    assert_eq!("invalid_request", response["type"], "unexpected error response: {response}");
+
+    let requests = mock_server.received_requests().await.expect("request recording is enabled");
+    assert!(requests.is_empty(), "a non-streamed request must not reach the LLM: {requests:?}");
+}
+
 /// An unauthenticated request on an instance without a master key must also be able to
 /// complete an internal search when the LLM responds with a `_meiliSearchInIndex` tool call.
 #[actix_rt::test]
